@@ -49,6 +49,8 @@ export interface PluginContext {
     get(id: string): ConnectionInfo | undefined;
     /** Decrypted secret. Only available in the main process, to plugins. */
     secret(id: string): string | undefined;
+    create(input: { kind: ConnectionKind; name: string; config?: Record<string, string>; secret?: string }): ConnectionInfo;
+    remove(id: string): boolean;
   };
   /** Expose a method callable from the UI as `<pluginId>.<name>`. */
   rpc(name: string, handler: (args: any) => unknown | Promise<unknown>): void;

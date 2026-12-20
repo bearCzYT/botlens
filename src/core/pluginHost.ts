@@ -82,6 +82,8 @@ export class PluginHost {
         list: k => store.list(k),
         get: cid => store.get(cid),
         secret: cid => store.secret(cid),
+        create: i => store.create(i),
+        remove: cid => store.remove(cid),
       },
       rpc: (name, handler) => {
         const key = `${id}.${name}`;

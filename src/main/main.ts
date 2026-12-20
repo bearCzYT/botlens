@@ -4,10 +4,12 @@ import * as fs from 'fs';
 import { EventBus } from '../core/eventBus';
 import { ConnectionStore, type Cipher } from '../core/connectionStore';
 import { PluginHost } from '../core/pluginHost';
+import { LLM_VENDORS } from '../core/vendors';
 import { discordPlugin } from '../plugins/discord';
 import { recorderPlugin } from '../plugins/recorder';
 import { transcribePlugin } from '../plugins/transcribe';
 import { reportPlugin } from '../plugins/report';
+import { whisperLocalPlugin } from '../plugins/whisperLocal';
 
 const cipher: Cipher = {
   encrypt(plain) {
@@ -33,6 +35,7 @@ async function core(name: string, a: any): Promise<unknown> {
     case 'connections.create': return store.create(a);
     case 'connections.update': return store.update(a.id, a);
     case 'connections.remove': return store.remove(a.id);
+    case 'vendors.list': return LLM_VENDORS;
     case 'plugins.list': return host.list();
     case 'plugins.setEnabled': await host.setEnabled(a.id, a.on); return host.list();
     case 'settings.overview':
@@ -56,7 +59,7 @@ app.whenReady().then(async () => {
   fs.mkdirSync(outputDir, { recursive: true });
   store = new ConnectionStore(path.join(dataDir, 'connections.json'), cipher);
   host = new PluginHost({ bus, store, dataDir, outputDir }, path.join(dataDir, 'plugins-state.json'));
-  for (const p of [discordPlugin, recorderPlugin, transcribePlugin, reportPlugin]) host.register(p);
+  for (const p of [discordPlugin, recorderPlugin, transcribePlugin, reportPlugin, whisperLocalPlugin]) host.register(p);
   host.loadExternal();
   await host.startAll();
 
@@ -73,6 +76,7 @@ app.whenReady().then(async () => {
       contextIsolation: true, nodeIntegration: false, sandbox: true,
     },
   });
+  win.webContents.session.setPermissionRequestHandler((_wc, perm, cb) => cb(perm === 'media'));
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
   bus.onAny((ev, payload) => {
