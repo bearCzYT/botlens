@@ -2,6 +2,8 @@ import { api, ui } from '../api.js';
 import { h, icon, toast, guard } from '../dom.js';
 import { newConnectionDialog } from '../connForm.js';
 
+import { on } from '../api.js';
+
 export async function settingsPage(into: HTMLElement, onWipe: () => void) {
   const page = h('div', { class: 'page' }, h('h2', {}, 'Settings & stored data'));
   into.replaceChildren(page);
@@ -10,7 +12,13 @@ export async function settingsPage(into: HTMLElement, onWipe: () => void) {
     const kinds: any[] = await api.call('connections.kinds').catch(() => []);
     const label = (k: string) => (k === 'discord-bot' ? 'Discord bot' : kinds.find(x => x.kind === k)?.label ?? k);
     const reg = h('input', { value: o.registry }) as HTMLInputElement;
+    const upd = await api.call('update.state');
+    const auto = h('input', { type: 'checkbox', checked: await ui.get('autoCheckUpdates', true), onchange: () => ui.set('autoCheckUpdates', auto.checked) }) as HTMLInputElement;
     page.replaceChildren(h('h2', {}, 'Settings & stored data'),
+      h('div', { class: 'panel' }, h('h3', {}, 'Updates'), h('div', { class: 'mute' }, `Version ${upd.current}`),
+        upd.status === 'unsupported' ? h('div', { class: 'hint' }, 'Self-update works with the installer version. The portable exe and dev runs: download new releases from GitHub.') : h('div', {},
+          h('label', { class: 'check' }, auto, 'Check for updates on start (nothing is downloaded until you press Download)'),
+          h('div', { style: 'margin-top:8px' }, h('button', { class: 'ghost', onclick: () => guard(async () => { const s = await api.call('update.check'); toast(s.status === 'none' ? 'You are up to date' : s.status === 'available' ? `Version ${s.version} is available` : s.status); }) }, 'Check now')))),
       h('div', { class: 'panel' }, h('h3', {}, 'Connections'),
         h('div', { class: 'hint' }, 'Every bot token and API key BotLens stores. Secrets are encrypted by the OS and never shown here.'),
         o.connections.length ? h('table', {}, h('tr', {}, ...['Name', 'Type', 'Secret', ''].map(x => h('th', {}, x))),

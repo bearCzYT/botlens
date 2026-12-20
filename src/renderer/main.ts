@@ -11,6 +11,17 @@ import type { Conn, BotInfo } from './types.js';
 
 const root = document.getElementById('app')!;
 startEvents(); initVoiceEvents();
+let banner: HTMLElement | undefined;
+on('update.state', (s: any) => {
+  banner?.remove(); banner = undefined;
+  if (!['available', 'downloading', 'ready'].includes(s.status)) return;
+  banner = h('div', { class: 'update-banner' },
+    s.status === 'available' ? `BotLens ${s.version} is available.` : s.status === 'downloading' ? `Downloading update… ${s.percent ?? 0}%` : `BotLens ${s.version} is ready to install.`,
+    s.status === 'available' ? h('button', { onclick: () => guard(() => api.call('update.download')) }, 'Download') : '',
+    s.status === 'ready' ? h('button', { onclick: () => api.call('update.install') }, 'Restart & update') : '',
+    h('button', { class: 'ghost', onclick: () => banner?.remove() }, 'Later'));
+  document.body.append(banner);
+});
 on('plugin.error', p => toast(`${p.plugin}: ${p.message}`, true));
 
 async function showLogin() {

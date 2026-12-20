@@ -160,3 +160,4 @@ table { width: 100%; border-collapse: collapse; } td, th { text-align: left; pad
 .hit { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .md h2, .md h3 { margin: 14px 0 6px; } .md p { margin: 4px 0; } .md ul { padding-left: 20px; }
 .plug { display: grid; gap: 4px; }
+.update-banner { position: fixed; left: 50%; transform: translateX(-50%); top: 12px; z-index: 50; display: flex; gap: 10px; align-items: center; background: var(--surface2); border: 1px solid var(--accent); border-radius: 12px; padding: 8px 14px; box-shadow: var(--shadow); }

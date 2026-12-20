@@ -8,6 +8,7 @@ import { KV } from '../core/kv';
 import { TemplateStore, fileExporter, renderExport } from '../core/exports';
 import { DEFAULT_REGISTRY, fetchRegistry, installFromRegistry } from '../core/registry';
 import { PLUGIN_API_VERSION } from '../core/types';
+import { Updater } from '../core/updater';
 import { discordPlugin } from '../plugins/discord';
 import { recorderPlugin } from '../plugins/recorder';
 
@@ -24,6 +25,7 @@ let store: ConnectionStore;
 let host: PluginHost;
 let kv: KV;
 let templates: TemplateStore;
+let updater: Updater;
 let win: BrowserWindow | undefined;
 let outputDir = '';
 let dataDir = '';
@@ -97,6 +99,12 @@ async function core(name: string, a: any): Promise<unknown> {
       return exp.run({ dir, ...renderExport(dir, t) }, a.options ?? {});
     }
 
+    /* updates */
+    case 'update.state': return updater.state;
+    case 'update.check': return updater.check();
+    case 'update.download': return updater.download();
+    case 'update.install': return updater.install();
+
     /* app preferences & settings page */
     case 'ui.get': return kv.get(a.key, a.fallback);
     case 'ui.set': kv.set(a.key, a.value); return true;
@@ -129,6 +137,7 @@ app.whenReady().then(async () => {
   kv = new KV(path.join(dataDir, 'ui.json'));
   templates = new TemplateStore(path.join(dataDir, 'templates.json'));
   host = new PluginHost({ bus, store, dataDir, outputDir }, path.join(dataDir, 'plugins-state.json'));
+  updater = new Updater(bus, app.getVersion(), app.isPackaged);
   for (const p of [discordPlugin, recorderPlugin]) host.register(p);
   host.loadExternal();
   // Plugins may suggest a setting for another plugin (e.g. Local Whisper selects itself for transcription once).
@@ -154,6 +163,7 @@ app.whenReady().then(async () => {
     if (!NOT_FORWARDED.has(ev) && win && !win.isDestroyed()) win.webContents.send('bus', ev, payload);
   });
   await win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  if (kv.get('autoCheckUpdates', true)) setTimeout(() => void updater.check(), 5000);
 });
 
 app.on('window-all-closed', async () => { await host?.stopAll(); app.quit(); });

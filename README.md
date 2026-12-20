@@ -24,7 +24,12 @@ Writing your own: [docs/PLUGINS.md](docs/PLUGINS.md).
 ![Chat view](docs/img/chat.png)
 ![Voice room](docs/img/voice.png)
 
-## Run
+## Download
+Grab **BotLens-Setup-x.y.z.exe** (installer, updates itself) or **BotLens-Portable-x.y.z.exe** from [Releases](https://github.com/bearCzYT/botlens/releases). No Node.js needed.
+Verify with `SHA256SUMS.txt` from the same release. The builds are not code-signed, so Windows SmartScreen may warn: *More info → Run anyway*.
+The installed app checks GitHub for updates on start and asks before downloading.
+
+## Run from source
 Requires [Node.js LTS](https://nodejs.org) and Windows (other OSes should work, untested).
 **New here? See [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)** (install, bot setup, quick tour).
 Double-click `BotLens.bat` (first start installs and builds), or `npm install && npm run dev`.
