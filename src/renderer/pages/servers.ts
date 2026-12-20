@@ -17,14 +17,17 @@ let chatAppend: ((m: Msg) => void) | undefined;
 let captionsOn = false;
 const captionLines: { name: string; text: string }[] = [];
 let captionsRender: (() => void) | undefined;
+let reloadTree: (() => void) | undefined;
 
 const EMOJIS = ['👍', '👎', '❤️', '😂', '😮', '😢', '😡', '🎉', '🙏', '👀', '✅', '❌', '🔥', '💯', '🤔', '👏', '😅', '😍', '🚀', '⭐', '💡', '📌', '⚠️', '🙌', '😎', '🤝', '💪', '🥳', '😬', '🤯', '🫡', '📣', '☕', '🐻'];
 const emojiKey = (e: { id: string; name: string }) => (e.id ? `${e.name}:${e.id}` : e.name);
 const dayKey = (t: number) => new Date(t).toDateString();
 
 on('discord.message', (m: Msg) => {
-  (msgCache[m.channelId] ??= []).push(m);
-  if (m.channelId === currentText) chatAppend?.(m);
+  // Only channels that were opened are cached (and capped), so a busy server cannot grow memory without bound.
+  const cached = msgCache[m.channelId];
+  if (cached) { cached.push(m); if (cached.length > 400) cached.splice(0, cached.length - 400); }
+  if (cached && m.channelId === currentText) chatAppend?.(m);
 });
 on('discord.messageUpdate', (m: Msg) => {
   const list = msgCache[m.channelId]; if (!list) return;
@@ -36,6 +39,8 @@ on('discord.messageDelete', (p: { id: string; channelId: string }) => {
   msgCache[p.channelId] = list.filter(x => x.id !== p.id);
   if (p.channelId === currentText) chatRender?.();
 });
+on('discord.channels', () => reloadTree?.());
+on('discord.message', (m: Msg) => { if (!chIndex[m.channelId]) reloadTree?.(); });
 on('captions.state', s => { captionsOn = s.on; captionsRender?.(); });
 on('caption', c => { captionLines.push({ name: c.name, text: c.text }); if (captionLines.length > 40) captionLines.shift(); captionsRender?.(); });
 
@@ -313,8 +318,7 @@ export async function serversPage(into: HTMLElement) {
     id.focus();
   };
 
-  on('discord.channels', () => { void loadTree(); });
-  on('discord.message', (m: Msg) => { if (!chIndex[m.channelId] && !m.channelId.startsWith('demo')) void loadTree(); });
+  reloadTree = () => { void loadTree(); };
 
   renderDock();
   await loadTree();

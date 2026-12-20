@@ -247,7 +247,7 @@ export const discordPlugin: Plugin = {
       return Promise.all([...list.values()].reverse().map(msgView));
     });
 
-    ctx.rpc('sendMessage', async (a: { channelId: string; content?: string; replyTo?: string; files?: { name: string; data: Uint8Array }[]; embeds?: any[] }) => {
+    ctx.rpc('sendMessage', async (a: { channelId: string; content?: string; replyTo?: string; noMentions?: boolean; files?: { name: string; data: Uint8Array }[]; embeds?: any[] }) => {
       const text = (a.content ?? '').trim();
       const files = (a.files ?? []).slice(0, 10).map(f => new AttachmentBuilder(Buffer.from(f.data), { name: path.basename(f.name) }));
       const embeds = (a.embeds ?? []).slice(0, 10).map(toEmbed);
@@ -259,7 +259,8 @@ export const discordPlugin: Plugin = {
       // @everyone/@here are deliberately not allowed to ping from here.
       await c.send({
         content: text || undefined, files, embeds,
-        allowedMentions: { parse: ['users', 'roles'], repliedUser: true },
+        // Messages written by plugins (LLM output!) must never ping anyone.
+        allowedMentions: a.noMentions ? { parse: [], repliedUser: false } : { parse: ['users', 'roles'], repliedUser: true },
         ...(a.replyTo ? { reply: { messageReference: a.replyTo, failIfNotExists: false } } : {}),
       });
     });
@@ -304,6 +305,13 @@ export const discordPlugin: Plugin = {
       voiceChannel = c;
       try { await entersState(conn, VoiceConnectionStatus.Ready, 20_000); }
       catch { leave(); throw new Error('Could not join voice channel (check permissions)'); }
+      // Kicked, moved or network loss: give Discord a moment to reconnect, otherwise clean up (this also stops a running recording).
+      const mine = conn;
+      mine.on(VoiceConnectionStatus.Disconnected, async () => {
+        try {
+          await Promise.race([entersState(mine, VoiceConnectionStatus.Signalling, 5_000), entersState(mine, VoiceConnectionStatus.Connecting, 5_000)]);
+        } catch { if (conn === mine) { leave(); bus.emit('plugin.error', { plugin: 'discord', message: 'The bot was disconnected from the voice channel' }); } }
+      });
       const receiver = conn.receiver;
       receiver.speaking.on('end', userId => bus.emit('voice.speaking', { userId, on: false }));
       receiver.speaking.on('start', userId => {

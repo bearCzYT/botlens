@@ -1,6 +1,5 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { randomUUID } from 'crypto';
+import { writeJsonAtomic, readJson } from './fsutil';
 import type { ConnectionInfo, ConnectionKind } from './types';
 
 /** Encrypts secrets at rest. In the app this is backed by the OS keystore. */
@@ -17,14 +16,12 @@ export class ConnectionStore {
   private items: StoredConnection[] = [];
 
   constructor(private file: string, private cipher: Cipher) {
-    if (fs.existsSync(file)) {
-      try { this.items = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { this.items = []; }
-    }
+    const loaded = readJson<StoredConnection[]>(file, []);
+    this.items = Array.isArray(loaded) ? loaded : [];
   }
 
   private save(): void {
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2), 'utf8');
+    writeJsonAtomic(this.file, this.items);
   }
 
   private pub(c: StoredConnection): ConnectionInfo {

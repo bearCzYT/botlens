@@ -8,7 +8,7 @@ import { searchRecordings } from '../core/search';
 const RATE = 48000, CH = 2, BYTES = 2;
 const BPS = RATE * CH * BYTES; // bytes per second
 
-interface Track { userId: string; name: string; file: string; fd: number; bytes: number }
+interface Track { userId: string; name: string; file: string; fd: number; bytes: number; failed?: boolean }
 interface Session { dir: string; start: number; tracks: Map<string, Track>; channel: string; timer: NodeJS.Timeout }
 
 const safe = (s: string) => s.replace(/[^\w.-]+/g, '_').slice(0, 40) || 'user';
@@ -49,7 +49,7 @@ export const recorderPlugin: Plugin = {
         const name = currentVoiceName(userId);
         const file = path.join(s.dir, `${safe(name)}-${userId}.wav`);
         const fd = fs.openSync(file, 'w');
-        fs.writeSync(fd, wavHeader(0));
+        fs.writeSync(fd, wavHeader(0), 0, 44, 0);
         tr = { userId, name, file, fd, bytes: 0 };
         s.tracks.set(userId, tr);
         writeMeta(s, false);
@@ -60,9 +60,11 @@ export const recorderPlugin: Plugin = {
       if (gap > 0.1 * BPS) {
         let left = gap - (gap % (CH * BYTES));
         const zero = Buffer.alloc(Math.min(left, 1 << 20));
-        while (left > 0) { const n = Math.min(left, zero.length); fs.writeSync(tr.fd, zero, 0, n); tr.bytes += n; left -= n; }
+        while (left > 0) { const n = Math.min(left, zero.length); fs.writeSync(tr.fd, zero, 0, n, 44 + tr.bytes); tr.bytes += n; left -= n; }
       }
-      fs.writeSync(tr.fd, pcm); tr.bytes += pcm.length;
+      // Explicit file positions everywhere: header rewrites at offset 0 must never move the write cursor.
+      try { fs.writeSync(tr.fd, pcm, 0, pcm.length, 44 + tr.bytes); tr.bytes += pcm.length; }
+      catch (e) { if (!tr.failed) { tr.failed = true; ctx.bus.emit('plugin.error', { plugin: 'recorder', message: `Cannot write audio: ${(e as Error).message}` }); } }
     });
 
     const stop = () => {
@@ -127,7 +129,11 @@ export const recorderPlugin: Plugin = {
       if (!SAFE_FILE.test(a.file)) throw new Error('Not allowed');
       return fs.readFileSync(path.join(inside(a.dir), a.file), 'utf8');
     });
-    ctx.rpc('delete', (a: { dir: string }) => { fs.rmSync(inside(a.dir), { recursive: true, force: true }); return true; });
+    ctx.rpc('delete', (a: { dir: string }) => {
+      const p = inside(a.dir);
+      if (s && path.resolve(s.dir) === p) throw new Error('Stop the recording before deleting it');
+      fs.rmSync(p, { recursive: true, force: true }); return true;
+    });
     ctx.rpc('search', (a: { query: string }) => searchRecordings(root, String(a.query ?? '')));
   },
 

@@ -1,5 +1,5 @@
 /** Minimal, dependency-free Markdown -> HTML (headings, emphasis, code, lists, quotes, tables, links). Input is escaped. */
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function inline(s: string): string {
   return esc(s)

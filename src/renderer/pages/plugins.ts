@@ -80,7 +80,7 @@ export async function pluginsPage(into: HTMLElement) {
       cat.error ? h('div', { class: 'err' }, `Could not load the catalogue: ${cat.error}`) : "",
       ...avail.map((p: any) => h('div', { class: 'panel plug' }, h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: 'tag' }, 'v' + p.version), h('span', { class: 'grow' }),
         h('button', { disabled: p.incompatible, onclick: (e: Event) => {
-          if (!confirm(`Download "${p.name}" (${p.files?.length ?? '?'} files) from the catalogue and verify its checksums?`)) return;
+          if (!confirm(`Download "${p.name}" (${p.files?.length ?? '?'} files) from\n${cat.source}\nand verify its checksums?`)) return;
           const b = e.currentTarget as HTMLButtonElement; b.disabled = true; b.textContent = 'Installing…';
           void guard(async () => { await api.call('plugins.install', { id: p.id }); await api.call('plugins.setEnabled', { id: p.id, on: true }); toast(`${p.name} installed`); }).finally(() => render());
         } }, icon('download', 15), p.incompatible ? ' Needs newer BotLens' : ' Install')),

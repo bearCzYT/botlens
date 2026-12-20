@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
+import { listFiles } from './fsutil';
 
 /** Official plugin catalogue (a separate repository, so the core download stays small). */
 export const DEFAULT_REGISTRY = 'https://raw.githubusercontent.com/bearCzYT/botlens-plugins/main';
@@ -12,6 +13,9 @@ export interface RegistryPlugin {
 }
 export interface Registry { version: 1; plugins: RegistryPlugin[] }
 export interface InstalledMeta { id: string; version: string; source: string; installedAt: number; files: { path: string; sha256: string }[] }
+
+/** Plugin ids become folder names and URL parts: keep them boring. */
+export const VALID_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 export const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const isUrl = (s: string) => /^https?:\/\//i.test(s);
@@ -35,7 +39,10 @@ export async function fetchRegistry(base: string): Promise<Registry> {
 const SAFE_PATH = /^[\w.-]+(\/[\w.-]+)*$/;
 
 /** Downloads every file, verifies its SHA-256 against the registry, then atomically moves it into place. */
-export async function installFromRegistry(base: string, entry: RegistryPlugin, pluginsRoot: string): Promise<void> {
+export async function installFromRegistry(base: string, entry: RegistryPlugin, pluginsRoot: string): Promise<InstalledMeta> {
+  if (!VALID_ID.test(entry.id)) throw new Error(`Invalid plugin id in registry: ${entry.id}`);
+  if (!entry.files?.some(f => f.path === 'plugin.json')) throw new Error('Registry entry has no plugin.json');
+  fs.mkdirSync(pluginsRoot, { recursive: true });
   const tmp = path.join(pluginsRoot, `.tmp-${entry.id}-${Date.now()}`);
   fs.mkdirSync(tmp, { recursive: true });
   try {
@@ -48,21 +55,24 @@ export async function installFromRegistry(base: string, entry: RegistryPlugin, p
       fs.writeFileSync(dest, data);
     }
     const meta: InstalledMeta = { id: entry.id, version: entry.version, source: base, installedAt: Date.now(), files: entry.files };
-    fs.writeFileSync(path.join(tmp, '.installed.json'), JSON.stringify(meta, null, 2));
+    const manifest = JSON.parse(fs.readFileSync(path.join(tmp, 'plugin.json'), 'utf8'));
+    if (manifest.id !== entry.id) throw new Error('plugin.json id does not match the registry entry');
     const final = path.join(pluginsRoot, entry.id);
     fs.rmSync(final, { recursive: true, force: true });
     fs.renameSync(tmp, final);
+    return meta;
   } catch (e) {
     fs.rmSync(tmp, { recursive: true, force: true });
     throw e;
   }
 }
 
-/** True when the installed files still match the hashes recorded at install time. */
-export function verifyInstalled(dir: string): { ok: boolean; meta?: InstalledMeta } {
+/** True when the folder holds exactly the recorded files and every hash still matches. */
+export function verifyFiles(dir: string, files: { path: string; sha256: string }[]): boolean {
   try {
-    const meta: InstalledMeta = JSON.parse(fs.readFileSync(path.join(dir, '.installed.json'), 'utf8'));
-    const ok = meta.files.every(f => sha256(fs.readFileSync(path.join(dir, f.path))) === f.sha256);
-    return { ok, meta };
-  } catch { return { ok: false }; }
+    const have = listFiles(dir);
+    const want = files.map(f => f.path).sort();
+    if (have.length !== want.length || have.some((p, i) => p !== want[i])) return false;
+    return files.every(f => sha256(fs.readFileSync(path.join(dir, f.path))) === f.sha256);
+  } catch { return false; }
 }

@@ -1,6 +1,6 @@
 {
   "name": "botlens",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Desktop console for Discord bots: see Discord as your bot, record meetings, extend with plugins.",
   "license": "MIT",
   "main": "dist/main/main.js",

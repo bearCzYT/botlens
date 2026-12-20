@@ -3,7 +3,8 @@ import * as path from 'path';
 import { PLUGIN_API_VERSION, type Plugin, type PluginContext, type PluginManifest, type Exporter } from './types';
 import type { EventBus } from './eventBus';
 import type { ConnectionStore } from './connectionStore';
-import { sha256, verifyInstalled } from './registry';
+import { sha256, verifyFiles, VALID_ID, type InstalledMeta } from './registry';
+import { writeJsonAtomic, readJson, listFiles } from './fsutil';
 
 export interface PluginStatus extends PluginManifest {
   enabled: boolean;
@@ -34,14 +35,16 @@ export class PluginHost {
   private rpcs = new Map<string, (args: any) => unknown | Promise<unknown>>();
   private enabled: Record<string, boolean> = {};
   private trusted: Record<string, string> = {};
+  /** What the catalogue installed (kept in the app's own state, not in the plugin folder, so a plugin cannot vouch for itself). */
+  private catalogue: Record<string, { version: string; files: { path: string; sha256: string }[] }> = {};
   readonly exporters = new Map<string, ExporterEntry>();
 
   constructor(
     private deps: { bus: EventBus; store: ConnectionStore; dataDir: string; outputDir: string },
     private stateFile: string,
   ) {
-    try { const s = JSON.parse(fs.readFileSync(stateFile, 'utf8')); this.enabled = s.enabled ?? s; this.trusted = s.trusted ?? {}; } catch { /* first run */ }
-    if ((this.enabled as any).enabled) this.enabled = {};
+    const s = readJson<any>(stateFile, {});
+    this.enabled = s.enabled ?? {}; this.trusted = s.trusted ?? {}; this.catalogue = s.catalogue ?? {};
   }
 
   get pluginsRoot() { return path.join(this.deps.dataDir, 'plugins'); }
@@ -53,8 +56,16 @@ export class PluginHost {
     });
   }
 
-  private hashOf(dir: string, main: string): string {
-    return sha256(fs.readFileSync(path.join(dir, 'plugin.json')) + '\u0000' + fs.readFileSync(path.join(dir, main)));
+  /** Hash of the whole plugin folder (every file the plugin could load). */
+  private hashOf(dir: string): string {
+    const h = listFiles(dir).map(f => f + '\u0000' + sha256(fs.readFileSync(path.join(dir, f)))).join('\n');
+    return sha256(h);
+  }
+
+  /** Called after a successful catalogue install. */
+  recordInstall(meta: InstalledMeta): void {
+    this.catalogue[meta.id] = { version: meta.version, files: meta.files };
+    this.persist();
   }
 
   /** Reads one plugin folder. Code is only `require`d when it is verified or trusted. */
@@ -62,18 +73,20 @@ export class PluginHost {
     try {
       const manifest: PluginManifest & { main?: string } = JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8'));
       const main = manifest.main ?? 'index.js';
+      if (!VALID_ID.test(String(manifest.id)) || manifest.id !== path.basename(dir)) throw new Error(`Plugin folder name must equal its id (${manifest.id})`);
+      if (path.isAbsolute(main) || path.relative(dir, path.join(dir, main)).startsWith('..')) throw new Error('Plugin main must stay inside its folder');
       const stub = (error?: string): Plugin => ({ manifest, activate() { throw new Error(error ?? 'Not loaded'); } });
       if ((manifest.apiVersion ?? 1) > PLUGIN_API_VERSION) {
         this.register(stub('Needs a newer BotLens'), { external: true, dir, error: 'Needs a newer BotLens' });
         return manifest.id;
       }
-      const inst = verifyInstalled(dir);
-      const fromCatalogue = !!inst.meta;
-      if (fromCatalogue && !inst.ok) {
+      const rec = this.catalogue[manifest.id];
+      const fromCatalogue = !!rec;
+      if (fromCatalogue && !verifyFiles(dir, rec.files)) {
         this.register(stub('Files were modified after install'), { external: true, dir, tampered: true, error: 'Files were modified after install. Reinstall from the catalogue.' });
         return manifest.id;
       }
-      if (!fromCatalogue && this.trusted[manifest.id] !== this.hashOf(dir, main)) {
+      if (!fromCatalogue && this.trusted[manifest.id] !== this.hashOf(dir)) {
         this.register(stub('Untrusted'), { external: true, dir, untrusted: true });
         return manifest.id;
       }
@@ -98,8 +111,7 @@ export class PluginHost {
   }
 
   private persist(): void {
-    fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
-    fs.writeFileSync(this.stateFile, JSON.stringify({ enabled: this.enabled, trusted: this.trusted }, null, 2));
+    writeJsonAtomic(this.stateFile, { enabled: this.enabled, trusted: this.trusted, catalogue: this.catalogue });
   }
 
   isEnabled(id: string): boolean {
@@ -117,8 +129,7 @@ export class PluginHost {
   async trust(id: string): Promise<void> {
     const e = this.entries.get(id);
     if (!e?.dir || !e.untrusted) return;
-    const m = JSON.parse(fs.readFileSync(path.join(e.dir, 'plugin.json'), 'utf8'));
-    this.trusted[id] = this.hashOf(e.dir, m.main ?? 'index.js');
+    this.trusted[id] = this.hashOf(e.dir);
     this.persist();
     this.entries.delete(id);
     this.loadOne(e.dir);
@@ -144,11 +155,12 @@ export class PluginHost {
     if (!e?.external || !e.dir) return;
     await this.unload(id);
     fs.rmSync(e.dir, { recursive: true, force: true });
-    delete this.enabled[id];
+    delete this.enabled[id]; delete this.catalogue[id]; delete this.trusted[id];
     this.persist();
   }
 
-  settingsFile(id: string) { return path.join(this.deps.dataDir, 'plugin-data', id, 'settings.json'); }
+  settingsFile(id: string) {
+    if (!VALID_ID.test(id)) throw new Error('Invalid plugin id'); return path.join(this.deps.dataDir, 'plugin-data', id, 'settings.json'); }
   getSettings(id: string): Record<string, any> {
     const e = this.entries.get(id);
     const out: Record<string, any> = {};
@@ -157,16 +169,17 @@ export class PluginHost {
     return out;
   }
   setSettings(id: string, patch: Record<string, unknown>): Record<string, any> {
+    if (!this.entries.has(id)) throw new Error('Unknown plugin');
     const cur: Record<string, any> = {};
     try { Object.assign(cur, JSON.parse(fs.readFileSync(this.settingsFile(id), 'utf8'))); } catch { /* none */ }
     Object.assign(cur, patch);
-    fs.mkdirSync(path.dirname(this.settingsFile(id)), { recursive: true });
-    fs.writeFileSync(this.settingsFile(id), JSON.stringify(cur, null, 2));
+    writeJsonAtomic(this.settingsFile(id), cur);
     this.deps.bus.emit('plugin.settings', { id });
     return this.getSettings(id);
   }
   clearSettings(): void {
     for (const id of this.entries.keys()) fs.rmSync(this.settingsFile(id), { force: true });
+    this.trusted = {}; this.persist();
   }
 
   private async activate(id: string): Promise<void> {

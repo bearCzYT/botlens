@@ -3,6 +3,7 @@ import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { markdownToHtml, PRINT_CSS } from './markdown';
 import type { Exporter } from './types';
+import { writeJsonAtomic, readJson } from './fsutil';
 
 export interface Template { id: string; name: string; body: string; builtin?: boolean }
 
@@ -50,7 +51,7 @@ export function renderTemplate(body: string, values: Record<string, string>): st
 export class TemplateStore {
   private items: Template[] = [];
   constructor(private file: string) {
-    try { this.items = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* none yet */ }
+    const l = readJson<Template[]>(file, []); this.items = Array.isArray(l) ? l : [];
   }
   list(): Template[] { return [...DEFAULT_TEMPLATES, ...this.items]; }
   get(id: string): Template | undefined { return this.list().find(t => t.id === id); }
@@ -63,7 +64,7 @@ export class TemplateStore {
   }
   remove(id: string): void { this.items = this.items.filter(x => x.id !== id); this.persist(); }
   clear(): void { this.items = []; this.persist(); }
-  private persist() { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, JSON.stringify(this.items, null, 2)); }
+  private persist() { writeJsonAtomic(this.file, this.items); }
 }
 
 /** Built-in exporter: writes the rendered Markdown next to the recording. */

@@ -7,7 +7,7 @@ import { repairWav, wavHeader } from './audio';
 import { searchRecordings } from './search';
 import { renderTemplate, DEFAULT_TEMPLATES, buildValues } from './exports';
 import { markdownToHtml } from './markdown';
-import { installFromRegistry, sha256, verifyInstalled, fetchRegistry } from './registry';
+import { installFromRegistry, sha256, verifyFiles, fetchRegistry } from './registry';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'botlens-'));
 
@@ -46,10 +46,73 @@ test('plugin install verifies checksums and refuses tampered files', async () =>
   const files = ['plugin.json', 'index.js'].map(p => ({ path: p, sha256: sha256(fs.readFileSync(path.join(pdir, p))) }));
   fs.writeFileSync(path.join(src, 'registry.json'), JSON.stringify({ version: 1, plugins: [{ id: 'demo', name: 'd', version: '1', description: '', apiVersion: 1, files }] }));
   const reg = await fetchRegistry(src);
-  await installFromRegistry(src, reg.plugins[0], dst);
-  assert.ok(verifyInstalled(path.join(dst, 'demo')).ok);
+  const meta = await installFromRegistry(src, reg.plugins[0], dst);
+  assert.ok(verifyFiles(path.join(dst, 'demo'), meta.files));
+  fs.writeFileSync(path.join(dst, 'demo', 'extra.js'), 'x');
+  assert.equal(verifyFiles(path.join(dst, 'demo'), meta.files), false, 'extra files are detected');
+  fs.rmSync(path.join(dst, 'demo', 'extra.js'));
   fs.appendFileSync(path.join(dst, 'demo', 'index.js'), '//evil');
-  assert.equal(verifyInstalled(path.join(dst, 'demo')).ok, false);
+  assert.equal(verifyFiles(path.join(dst, 'demo'), meta.files), false);
   fs.appendFileSync(path.join(pdir, 'index.js'), '//changed after registry was built');
   await assert.rejects(installFromRegistry(src, reg.plugins[0], tmp()), /Checksum mismatch/);
+});
+
+import { PluginHost } from './pluginHost';
+import { EventBus } from './eventBus';
+import { ConnectionStore } from './connectionStore';
+import { readJson } from './fsutil';
+
+function hostIn(dataDir: string) {
+  const store = new ConnectionStore(path.join(dataDir, 'c.json'), { encrypt: s => s, decrypt: s => s });
+  return new PluginHost({ bus: new EventBus(), store, dataDir, outputDir: dataDir }, path.join(dataDir, 'state.json'));
+}
+const mkPlugin = (root: string, id: string, extra: Record<string, string> = {}) => {
+  const d = path.join(root, 'plugins', id); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, 'plugin.json'), JSON.stringify({ id, name: id, version: '1', apiVersion: 1 }));
+  fs.writeFileSync(path.join(d, 'index.js'), 'exports.activate=()=>{ globalThis.__ran=(globalThis.__ran||[]).concat("' + id + '"); }');
+  for (const [k, v] of Object.entries(extra)) fs.writeFileSync(path.join(d, k), v);
+  return d;
+};
+
+test('a hand-copied plugin cannot vouch for itself with a forged .installed.json', async () => {
+  const root = tmp(); (globalThis as any).__ran = [];
+  mkPlugin(root, 'forged', { '.installed.json': JSON.stringify({ id: 'forged', files: [] }) });
+  const h = hostIn(root); h.loadExternal();
+  const p = h.list().find(x => x.id === 'forged')!;
+  assert.equal(p.untrusted, true);
+  await h.setEnabled('forged', true);
+  assert.ok(!(globalThis as any).__ran.includes('forged'), 'untrusted code must not run');
+});
+
+test('trusting a plugin hashes every file; later changes make it untrusted again', async () => {
+  const root = tmp(); (globalThis as any).__ran = [];
+  const dir = mkPlugin(root, 'hand', { 'helper.js': 'exports.x=1' });
+  let h = hostIn(root); h.loadExternal(); await h.trust('hand');
+  h = hostIn(root); h.loadExternal();
+  assert.equal(h.list().find(x => x.id === 'hand')!.untrusted, false);
+  fs.writeFileSync(path.join(dir, 'helper.js'), 'exports.x=2');   // not the main file
+  h = hostIn(root); h.loadExternal();
+  assert.equal(h.list().find(x => x.id === 'hand')!.untrusted, true);
+});
+
+test('settings cannot be written for unknown plugin ids (path traversal)', () => {
+  const root = tmp(); const h = hostIn(root);
+  assert.throws(() => h.setSettings('../../evil', { a: 1 }), /Unknown plugin/);
+});
+
+test('registry rejects ids that are not plain folder names', async () => {
+  await assert.rejects(installFromRegistry(tmp(), { id: '../x', name: '', version: '1', description: '', apiVersion: 1, files: [{ path: 'plugin.json', sha256: '' }] }, tmp()), /Invalid plugin id/);
+});
+
+test('a corrupt connections file is moved aside instead of being overwritten', () => {
+  const d = tmp(); const f = path.join(d, 'c.json'); fs.writeFileSync(f, '{broken');
+  const s = new ConnectionStore(f, { encrypt: x => x, decrypt: x => x });
+  assert.equal(s.list().length, 0);
+  assert.ok(fs.readdirSync(d).some(n => n.includes('.corrupt-')));
+  assert.deepEqual(readJson(path.join(d, 'none.json'), { a: 1 }), { a: 1 });
+});
+
+test('markdown escapes quotes so links cannot break out of the href attribute', () => {
+  const h = markdownToHtml('[x](https://a.b/"onmouseover="alert(1))');
+  assert.ok(!h.includes('"onmouseover="'));
 });

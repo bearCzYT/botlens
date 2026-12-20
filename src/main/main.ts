@@ -33,7 +33,15 @@ let dataDir = '';
 // Events never forwarded raw to the UI (high volume).
 const NOT_FORWARDED = new Set(['voice.pcm']);
 
-const registryBase = () => String(kv.get('registry', '') || process.env.BOTLENS_REGISTRY || DEFAULT_REGISTRY);
+/** Catalogue source: https URL (or http only on localhost) or a local folder. */
+function validRegistry(v: string): boolean {
+  if (!/^[a-z]+:\/\//i.test(v)) return path.isAbsolute(v);
+  try { const u = new URL(v); return u.protocol === 'https:' || (u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname)); } catch { return false; }
+}
+const registryBase = () => {
+  const v = String(kv.get('registry', '') || process.env.BOTLENS_REGISTRY || DEFAULT_REGISTRY);
+  return validRegistry(v) ? v : DEFAULT_REGISTRY;
+};
 const recordingsDir = () => path.join(outputDir, 'recordings');
 function inRecordings(dir: string): string {
   const p = path.resolve(String(dir));
@@ -55,7 +63,12 @@ async function core(name: string, a: any): Promise<unknown> {
     case 'plugins.setEnabled': await host.setEnabled(a.id, a.on); return host.list();
     case 'plugins.trust': await host.trust(a.id); return host.list();
     case 'plugins.settings.get': return host.getSettings(a.id);
-    case 'plugins.settings.set': return host.setSettings(a.id, a.patch);
+    case 'plugins.settings.set': {
+      const m = host.list().find(p => p.id === a.id);
+      const keys = new Set((m?.ui?.settings ?? []).map(f => f.key));
+      const patch = Object.fromEntries(Object.entries(a.patch ?? {}).filter(([k]) => keys.has(k)));
+      return host.setSettings(a.id, patch);
+    }
     case 'plugins.status': {
       const m = host.activeManifests().find(x => x.id === a.id);
       return m?.ui?.statusRpc ? host.call(`${a.id}.${m.ui.statusRpc}`, undefined) : null;
@@ -75,7 +88,7 @@ async function core(name: string, a: any): Promise<unknown> {
       const entry = (await fetchRegistry(source)).plugins.find(p => p.id === a.id);
       if (!entry) throw new Error('Plugin not found in the catalogue');
       if ((entry.apiVersion ?? 1) > PLUGIN_API_VERSION) throw new Error('This plugin needs a newer BotLens');
-      await installFromRegistry(source, entry, host.pluginsRoot);
+      host.recordInstall(await installFromRegistry(source, entry, host.pluginsRoot));
       await host.installed(entry.id);
       return host.list();
     }
@@ -107,7 +120,9 @@ async function core(name: string, a: any): Promise<unknown> {
 
     /* app preferences & settings page */
     case 'ui.get': return kv.get(a.key, a.fallback);
-    case 'ui.set': kv.set(a.key, a.value); return true;
+    case 'ui.set':
+      if (a.key === 'registry' && a.value && !validRegistry(String(a.value))) throw new Error('Catalogue must be an https URL or an absolute local folder');
+      kv.set(String(a.key), a.value); return true;
     case 'settings.overview':
       return { dataDir, outputDir, registry: registryBase(), connections: store.list(), plugins: host.list(), templates: templates.list().filter(t => !t.builtin) };
     case 'settings.wipe':
@@ -121,8 +136,10 @@ async function core(name: string, a: any): Promise<unknown> {
     }
     case 'shell.open': {
       const target = path.resolve(outputDir, String(a.path));
-      if (!target.startsWith(path.resolve(outputDir)) && target !== path.resolve(dataDir)) throw new Error('Path not allowed');
+      const roots = [path.resolve(outputDir), path.resolve(dataDir)];
+      if (!roots.some(r => target === r || target.startsWith(r + path.sep))) throw new Error('Path not allowed');
       fs.mkdirSync(target, { recursive: true });
+      if (!fs.statSync(target).isDirectory()) throw new Error('Only folders can be opened');
       return shell.openPath(target);
     }
     default: return host.call(name, a);
