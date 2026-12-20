@@ -14,6 +14,11 @@ meetings. Everything beyond that is a plugin.
 - **Add-ons** – one-click local Whisper (whisper.cpp) that starts and stops with the app (Windows).
 - **Settings page** – see and delete everything that is stored.
 
+![Chat view](docs/img/chat.png)
+![Voice room](docs/img/voice.png)
+
+_Screenshots use built-in demo data (open the renderer with `#demo`)._
+
 ## Run
 Requires [Node.js LTS](https://nodejs.org) and Windows (other OSes should work, untested).
 
@@ -34,6 +39,9 @@ Portable exe: `npm run dist` (output in `release/`).
 ## Extending
 Core = connection store + event bus + plugin host. Features are plugins that
 talk over the bus. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Roadmap
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the audit of gaps and planned work.
 
 ## Responsible use
 Read [POLICY.md](POLICY.md). Tell people when they are recorded.
