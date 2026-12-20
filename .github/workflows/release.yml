@@ -17,15 +17,14 @@ jobs:
       - name: Check tag matches package.json
         shell: bash
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
-      - name: Build and publish installer + portable
-        run: npx electron-builder --win nsis portable --publish always
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Upload SHA-256 checksums
+      - name: Build installer + portable
+        run: npx electron-builder --win nsis portable --publish never
+      - name: Create the release once (publishing from electron-builder races and creates duplicates)
         shell: bash
         run: |
           cd release
           sha256sum BotLens-*.exe > SHA256SUMS.txt
-          gh release upload "${GITHUB_REF_NAME}" SHA256SUMS.txt --clobber
+          gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME#v}" --generate-notes \
+            BotLens-Setup-*.exe BotLens-Setup-*.exe.blockmap BotLens-Portable-*.exe latest.yml SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
