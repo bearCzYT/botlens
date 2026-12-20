@@ -9,7 +9,8 @@ button.ghost { background: var(--panel2); }
 button.danger { background: var(--bad); }
 button.on { background: var(--ok); }
 button:disabled { opacity: .45; cursor: not-allowed; }
-input, select { background: var(--bg); border: 1px solid #3f4147; border-radius: 4px; padding: 7px 9px; width: 100%; }
+input, select, textarea { background: var(--bg); border: 1px solid #3f4147; border-radius: 4px; padding: 7px 9px; width: 100%; }
+textarea { font: inherit; color: inherit; resize: vertical; }
 label { display: block; margin: 12px 0 4px; color: var(--mute); font-size: 12px; text-transform: uppercase; }
 label.check { display: flex; gap: 8px; align-items: center; text-transform: none; font-size: 14px; color: var(--text); }
 label.check input { width: auto; }

@@ -6,9 +6,12 @@ meetings. Everything beyond that is a plugin.
 
 - **Connections** – saved bot tokens / API endpoints, encrypted with the OS keystore.
 - **Voice receive with DAVE E2EE** – see [docs/VOICE.md](docs/VOICE.md).
-- **Meeting recorder** – per-speaker WAV tracks on a shared timeline.
-- **Optional plugins** – Whisper transcription and LLM report
-  (Anthropic, OpenAI, or any OpenAI-compatible server such as Ollama or vLLM).
+- **Speak through the bot** – your microphone is streamed into the voice channel (bot un-mutes only while speaking).
+- **Bot profile & presence** – status, activity (playing/listening/watching/competing/streaming/custom), avatar, banner, username, about-me.
+- **Meeting recorder** – one WAV per speaker on a shared timeline, so transcripts and reports know who said what.
+- **Optional plugins** – Whisper transcription and LLM report with 15 vendor presets: Anthropic, OpenAI, Google Gemini, DeepSeek,
+  Azure OpenAI, xAI Grok, Mistral, Groq, OpenRouter, Together, Perplexity, Cohere, and local Ollama / LM Studio / vLLM.
+- **Add-ons** – one-click local Whisper (whisper.cpp) that starts and stops with the app (Windows).
 - **Settings page** – see and delete everything that is stored.
 
 ## Run

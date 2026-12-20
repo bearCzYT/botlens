@@ -55,3 +55,21 @@ Discord requires end-to-end encryption (DAVE) for voice since 2026-03-01.
 Libraries must complete the MLS handshake to decrypt other users' audio.
 We use `@discordjs/voice` with `@snazzah/davey`. Audio receive is not officially
 documented by Discord, so it may break; see `docs/VOICE.md`.
+
+## Recording layout and speaker attribution
+
+Each recording is a folder under the output directory:
+
+```
+recordings/<timestamp>/
+  <Name>-<userId>.wav   one track per speaker, 48 kHz stereo, silence-padded to a shared clock
+  meeting.json          channel, start time, duration, tracks[{userId,name,file}]
+  transcript.md         "[hh:mm:ss] **Name:** text", merged from all tracks by time
+  report.md             LLM report; prompt includes participant list so statements are attributed
+```
+
+## Add-ons
+
+An add-on is a plugin that also manages something outside the app (e.g. a local
+server). `whisper-local` downloads whisper.cpp and a model on user request,
+registers an `stt` connection and runs the server only while the app runs.

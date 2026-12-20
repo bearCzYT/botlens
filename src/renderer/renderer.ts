@@ -78,7 +78,7 @@
   }
 
   /* ---------------- app shell ---------------- */
-  let page: 'servers' | 'plugins' | 'settings' = 'servers';
+  let page: 'servers' | 'profile' | 'plugins' | 'settings' = 'servers';
   function showApp(bot: { username: string; avatar: string; messageContent: boolean }) {
     const content = h('div', { class: 'body' });
     const navBtns: Record<string, HTMLElement> = {};
@@ -86,11 +86,12 @@
       page = p;
       for (const [k, b] of Object.entries(navBtns)) b.className = k === p ? 'active' : '';
       if (p === 'servers') serversPage(content, bot.messageContent);
+      if (p === 'profile') profilePage(content);
       if (p === 'plugins') pluginsPage(content);
       if (p === 'settings') settingsPage(content);
     };
     const nav = h('nav');
-    for (const [k, label] of [['servers', 'Servers'], ['plugins', 'Plugins'], ['settings', 'Settings']] as const) {
+    for (const [k, label] of [['servers', 'Servers'], ['profile', 'Bot profile'], ['plugins', 'Plugins & add-ons'], ['settings', 'Settings']] as const) {
       navBtns[k] = h('button', { onclick: () => go(k) }, label); nav.append(navBtns[k]);
     }
     const disconnect = h('button', { class: 'ghost', onclick: async () => { await api.call('discord.disconnect'); showLogin(); } }, 'Disconnect');
@@ -98,6 +99,61 @@
       h('header', {}, h('img', { src: bot.avatar }), h('b', {}, bot.username), h('span', { class: 'tag' }, 'bot'), nav, disconnect), content));
     go('servers');
     pushConfig();
+    applyPresence();
+  }
+
+  /* ---------------- bot profile & presence ---------------- */
+  const readFile = (f: File) => new Promise<string>((res, rej) => {
+    const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsDataURL(f);
+  });
+  function applyPresence() {
+    const raw = localStorage.getItem('botlens.presence');
+    if (raw) api.call('discord.setPresence', JSON.parse(raw)).catch(() => {});
+  }
+
+  async function profilePage(into: HTMLElement) {
+    const page = h('div', { class: 'page' }, h('h2', {}, 'Bot profile'));
+    into.replaceChildren(page);
+    const p = await guard(() => api.call('discord.getProfile'));
+    const saved = JSON.parse(localStorage.getItem('botlens.presence') ?? '{"status":"online","type":"none","text":""}');
+    const opt = (v: string, l: string) => h('option', { value: v }, l);
+    const status = h('select', {}, opt('online', '🟢 Online'), opt('idle', '🌙 Idle'), opt('dnd', '⛔ Do not disturb'), opt('invisible', '⚫ Invisible')) as HTMLSelectElement;
+    const type = h('select', {}, opt('none', 'No activity'), opt('playing', 'Playing'), opt('listening', 'Listening to'),
+      opt('watching', 'Watching'), opt('competing', 'Competing in'), opt('streaming', 'Streaming'), opt('custom', 'Custom status')) as HTMLSelectElement;
+    const text = h('input', { placeholder: 'Activity text, e.g. "your meetings"' }) as HTMLInputElement;
+    const url = h('input', { placeholder: 'Twitch/YouTube URL (streaming only)' }) as HTMLInputElement;
+    status.value = saved.status; type.value = saved.type; text.value = saved.text; url.value = saved.url ?? '';
+    page.append(h('div', { class: 'panel' }, h('h3', {}, 'Status & activity'),
+      h('label', {}, 'Status'), status, h('label', {}, 'Activity'), type, h('label', {}, 'Text'), text, url,
+      h('div', { style: 'margin-top:12px' }, h('button', { onclick: () => guard(async () => {
+        const v = { status: status.value, type: type.value, text: text.value, url: url.value };
+        await api.call('discord.setPresence', v); localStorage.setItem('botlens.presence', JSON.stringify(v)); toast('Presence updated');
+      }) }, 'Apply')),
+      h('div', { class: 'hint' }, 'Re-applied automatically each time you connect.')));
+
+    if (!p) return;
+    const name = h('input', { value: p.username }) as HTMLInputElement;
+    const bio = h('textarea', { rows: 4, maxLength: 400, placeholder: 'About me (the bot\'s application description)' }) as HTMLTextAreaElement;
+    bio.value = p.description;
+    const avatarImg = h('img', { src: p.avatar, style: 'width:72px;height:72px;border-radius:50%;object-fit:cover' }) as HTMLImageElement;
+    const bannerImg = h('img', { src: p.banner, style: 'width:100%;max-width:360px;height:100px;object-fit:cover;border-radius:6px;background:#1e1f22' }) as HTMLImageElement;
+    let avatar: string | null | undefined, banner: string | null | undefined;
+    const pick = (cb: (d: string) => void) => h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif', onchange: async (e: Event) => {
+      const f = (e.target as HTMLInputElement).files?.[0]; if (f) cb(await readFile(f));
+    } });
+    page.append(h('div', { class: 'panel' }, h('h3', {}, 'Profile'),
+      h('label', {}, 'Avatar'), avatarImg, pick(d => { avatar = d; avatarImg.src = d; }),
+      h('label', {}, 'Banner'), bannerImg, pick(d => { banner = d; bannerImg.src = d; }),
+      h('button', { class: 'ghost', style: 'margin-top:6px', onclick: () => { banner = null; bannerImg.removeAttribute('src'); } }, 'Remove banner'),
+      h('label', {}, 'Username'), name, h('label', {}, 'About me'), bio,
+      h('div', { style: 'margin-top:12px' }, h('button', { onclick: () => guard(async () => {
+        const r = await api.call('discord.setProfile', {
+          username: name.value !== p.username ? name.value : undefined, avatar, banner, description: bio.value,
+        });
+        const bad = Object.entries(r).filter(([, v]) => v !== 'ok').map(([k, v]) => `${k}: ${v}`);
+        toast(bad.length ? bad.join(' | ') : 'Profile saved', bad.length > 0);
+      }) }, 'Save profile')),
+      h('div', { class: 'hint' }, 'Discord limits what bots can change: username ~2×/hour, avatar/banner are rate-limited, and bots cannot set pronouns, a custom accent colour or badges via the API. Banner needs the bot to have one available.')));
   }
   on('discord.closed', () => { /* connection dropped */ });
 
@@ -161,14 +217,44 @@
     const members = h('div', { class: 'members' });
     const joinBtn = h('button', {}, 'Join channel') as HTMLButtonElement;
     const listenBtn = h('button', { class: 'ghost', disabled: true }, '🎧 Listen through bot: off') as HTMLButtonElement;
-    const micBtn = h('button', { class: 'ghost', disabled: true, title: 'Planned: send your microphone through the bot' }, '🎤 Speak through bot (planned)');
+    const micBtn = h('button', { class: 'ghost', disabled: true, title: 'Send your microphone to the voice channel through the bot' }, '🎤 Speak through bot: off') as HTMLButtonElement;
+    let mic: { ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | undefined;
+    const stopMic = async () => {
+      if (!mic) return;
+      const m = mic; mic = undefined;
+      m.node.disconnect(); m.stream.getTracks().forEach(t => t.stop()); await m.ctx.close();
+      await api.call('discord.speakStop').catch(() => {});
+      sync();
+    };
+    micBtn.onclick = () => guard(async () => {
+      if (mic) { await stopMic(); return; }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const ctx = new AudioContext({ sampleRate: 48000 });
+      const src = ctx.createMediaStreamSource(stream);
+      const node = ctx.createScriptProcessor(2048, 1, 1);
+      await api.call('discord.speakStart');
+      node.onaudioprocess = e => {
+        const mono = e.inputBuffer.getChannelData(0);
+        const out = new Int16Array(mono.length * 2);
+        for (let i = 0; i < mono.length; i++) {
+          const v = Math.max(-1, Math.min(1, mono[i])) * 32767;
+          out[2 * i] = v; out[2 * i + 1] = v;
+        }
+        api.call('discord.speakChunk', new Uint8Array(out.buffer)).catch(() => {});
+      };
+      src.connect(node); node.connect(ctx.destination);
+      mic = { ctx, stream, node };
+      sync();
+    });
     const recBtn = h('button', { class: 'ghost', disabled: true }, '⏺ Start meeting recording') as HTMLButtonElement;
     const status = h('div', { class: 'hint' });
     let joined = false, listening = false, recording = false;
     const sync = () => {
       joinBtn.textContent = joined ? 'Leave channel' : 'Join channel';
       joinBtn.className = joined ? 'danger' : '';
-      listenBtn.disabled = recBtn.disabled = !joined;
+      listenBtn.disabled = recBtn.disabled = micBtn.disabled = !joined;
+      micBtn.className = mic ? 'on' : 'ghost';
+      micBtn.textContent = `🎤 Speak through bot: ${mic ? 'on' : 'off'}`;
       listenBtn.className = listening ? 'on' : 'ghost';
       listenBtn.textContent = `🎧 Listen through bot: ${listening ? 'on' : 'off'}`;
       recBtn.className = recording ? 'danger' : 'ghost';
@@ -186,6 +272,7 @@
     });
     on('voice.state', s => {
       joined = s.channelId === channelId; listening = joined && s.listening;
+      if (!joined && mic) void stopMic();
       members.replaceChildren(...(joined ? s.members : []).map((m: any) => h('span', {}, m.name)));
       sync();
     });
@@ -226,6 +313,7 @@
         t.onchange = async () => { await guard(() => api.call('plugins.setEnabled', { id: p.id, on: t.checked })); pluginsPage(into); };
         box.append(h('label', { class: 'check' }, t, 'Enabled'));
         if (p.enabled && KIND[p.id]) box.append(await connPicker(p.id, KIND[p.id], () => pluginsPage(into)));
+        if (p.enabled && p.id === 'whisper-local') box.append(await whisperPanel(() => pluginsPage(into)));
       }
       page.append(box);
     }
@@ -245,17 +333,65 @@
     void run;
     return h('div', {}, h('label', {}, kind === 'stt' ? 'Transcription connection' : 'LLM connection'), sel,
       h('label', { class: 'check' }, auto, 'Run automatically after a recording'),
-      newConnForm(kind, refresh));
+      newConnForm(kind, refresh, kind === 'llm' ? await api.call('vendors.list') : []));
   }
 
-  function newConnForm(kind: string, done: () => void): HTMLElement {
+  /* Add-on: local Whisper installer. Plugin on/off above decides whether the server runs with the app. */
+  async function whisperPanel(refresh: () => void): Promise<HTMLElement> {
+    const s = await api.call('whisper-local.status');
+    const box = h('div', { style: 'margin-top:10px' });
+    if (!s.platformOk) return h('div', { class: 'hint' }, 'Automatic install is Windows-only for now. Run any OpenAI-compatible Whisper server yourself and add it as a transcription connection.');
+    const prog = h('div', { class: 'hint' });
+    on('addon.progress', p => { prog.textContent = `${p.phase}${p.pct ? ' ' + p.pct + '%' : ''}`; });
+    on('addon.status', () => refresh());
+    const model = h('select', {}, ...Object.entries(s.models as Record<string, { label: string; mb: number }>)
+      .map(([k, m]) => h('option', { value: k }, `${m.label} – ${m.mb} MB`))) as HTMLSelectElement;
+    model.value = s.model;
+    const variant = h('select', {}, h('option', { value: 'cpu' }, 'CPU (works everywhere)'), h('option', { value: 'cuda' }, 'NVIDIA GPU (CUDA 12)')) as HTMLSelectElement;
+    variant.value = s.variant;
+    const install = h('button', { onclick: async (e: Event) => {
+      const m = s.models[model.value];
+      if (!confirm(`BotLens will download:\n• whisper.cpp for Windows from github.com/ggml-org/whisper.cpp (~${variant.value === 'cuda' ? '500' : '10'} MB)\n• model "${model.value}" (${m.mb} MB) from huggingface.co/ggerganov/whisper.cpp\n\nContinue?`)) return;
+      (e.target as HTMLButtonElement).disabled = true;
+      const r = await guard(() => api.call('whisper-local.install', { model: model.value, variant: variant.value }));
+      if (r) {
+        LS.set('transcribe.conn', r.connectionId); LS.set('transcribe.auto', '1');
+        await api.call('plugins.setEnabled', { id: 'transcribe', on: true });
+        await pushConfig(); toast('Local Whisper installed and selected for transcription');
+      }
+      refresh();
+    } }, s.installed ? 'Reinstall / change model' : 'Install');
+    const add = (...k: (Node | null)[]) => k.forEach(x => x && box.append(x));
+    add(h('h4', { style: 'margin:10px 0 0' }, 'Local Whisper server'),
+      h('div', { class: 'hint' }, s.installed ? `Installed (${s.model}, ${s.variant}). ${s.running ? '🟢 running on 127.0.0.1:' + s.port : '⚪ stopped'}` : 'Not installed.'),
+      s.error ? h('div', { class: 'err' }, s.error) : null,
+      h('label', {}, 'Model'), model, h('label', {}, 'Build'), variant, h('div', { class: 'row', style: 'margin-top:10px' }, install,
+        s.installed ? h('button', { class: 'ghost', onclick: async () => { await guard(() => api.call(s.running ? 'whisper-local.stop' : 'whisper-local.start')); refresh(); } }, s.running ? 'Stop' : 'Start') : null,
+        s.installed ? h('button', { class: 'danger', onclick: async () => { if (confirm('Remove Whisper binaries, models and its connection?')) { await api.call('whisper-local.uninstall'); refresh(); } } }, 'Uninstall') : null),
+      s.installed ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.autostart, onchange: (e: Event) => api.call('whisper-local.setAutostart', { on: (e.target as HTMLInputElement).checked }) }), 'Start the server together with BotLens') : null,
+      prog);
+    return box;
+  }
+
+  type Vendor = { id: string; label: string; endpoint: string; model: string; needsKey: boolean; note?: string };
+  function newConnForm(kind: string, done: () => void, vendors: Vendor[]): HTMLElement {
     const f = (ph: string, type = 'text') => h('input', { placeholder: ph, type }) as HTMLInputElement;
     const name = f('Name'), endpoint = f(kind === 'stt' ? 'Endpoint (https://api.openai.com/v1 or http://localhost:8000/v1)' : 'Endpoint (empty = vendor default)');
     const model = f(kind === 'stt' ? 'Model (whisper-1)' : 'Model (e.g. claude-sonnet-5-5, gpt-5, llama3.1)');
     const key = f('API key (optional for local)', 'password'), lang = f('Language code (optional, e.g. cs)');
-    const vendor = h('select', {}, ...['anthropic', 'openai', 'compatible'].map(v => h('option', { value: v }, v === 'compatible' ? 'OpenAI-compatible (Ollama, vLLM, LM Studio…)' : v))) as HTMLSelectElement;
+    const vendor = h('select', {}, ...vendors.map(v => h('option', { value: v.id }, v.label))) as HTMLSelectElement;
+    const vNote = h('div', { class: 'hint' });
+    const fillVendor = () => {
+      const v = vendors.find(x => x.id === vendor.value); if (!v) return;
+      endpoint.value = v.endpoint; model.value = v.model;
+      key.placeholder = v.needsKey ? 'API key' : 'API key (not needed for local)';
+      vNote.textContent = v.note ?? '';
+      if (!name.value || vendors.some(x => x.label === name.value)) name.value = v.label;
+    };
+    vendor.onchange = fillVendor;
     const d = h('details', {}, h('summary', {}, '+ New connection'));
-    d.append(name, ...(kind === 'llm' ? [vendor] : []), endpoint, model, key, ...(kind === 'stt' ? [lang] : []),
+    if (kind === 'llm') fillVendor();
+    d.append(name, ...(kind === 'llm' ? [vendor, vNote] : []), endpoint, model, key, ...(kind === 'stt' ? [lang] : []),
       h('div', { style: 'margin-top:10px' }, h('button', {
         onclick: () => guard(async () => {
           const config: Record<string, string> = { endpoint: endpoint.value, model: model.value };
