@@ -59,7 +59,7 @@
     "opusscript": "^0.1.1"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.6.12",
     "electron": "^40.0.0",
     "electron-builder": "^26.0.0",
     "typescript": "^5.6.0"
