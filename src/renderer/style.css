@@ -1,0 +1,57 @@
+:root { --bg:#1e1f22; --panel:#2b2d31; --panel2:#313338; --text:#dbdee1; --mute:#949ba4; --accent:#5865f2; --ok:#23a55a; --bad:#f23f43; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; }
+#app { height: 100%; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--accent); border: 0; border-radius: 4px; padding: 7px 14px; cursor: pointer; }
+button:hover { filter: brightness(1.1); }
+button.ghost { background: var(--panel2); }
+button.danger { background: var(--bad); }
+button.on { background: var(--ok); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+input, select { background: var(--bg); border: 1px solid #3f4147; border-radius: 4px; padding: 7px 9px; width: 100%; }
+label { display: block; margin: 12px 0 4px; color: var(--mute); font-size: 12px; text-transform: uppercase; }
+label.check { display: flex; gap: 8px; align-items: center; text-transform: none; font-size: 14px; color: var(--text); }
+label.check input { width: auto; }
+.center { height: 100%; display: grid; place-items: center; }
+.card { background: var(--panel); padding: 28px; border-radius: 8px; width: 420px; max-width: 94vw; }
+.card h1 { margin: 0 0 4px; font-size: 22px; }
+.mute { color: var(--mute); }
+.err { color: var(--bad); margin-top: 10px; min-height: 18px; }
+.row { display: flex; gap: 8px; align-items: center; }
+.row > * { flex: none; } .row > .grow { flex: 1; }
+header { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: var(--panel); border-bottom: 1px solid #1a1b1e; }
+header img { width: 28px; height: 28px; border-radius: 50%; }
+header nav { display: flex; gap: 4px; margin-left: 16px; flex: 1; }
+header nav button { background: transparent; color: var(--mute); }
+header nav button.active { background: var(--panel2); color: var(--text); }
+.shell { display: flex; flex-direction: column; height: 100%; }
+.body { flex: 1; min-height: 0; display: flex; }
+.side { width: 250px; background: var(--panel); overflow: auto; padding: 8px; }
+.side .guild { font-weight: 600; margin: 10px 4px 4px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.side .guild img { width: 20px; height: 20px; border-radius: 50%; }
+.side .cat { font-size: 11px; color: var(--mute); text-transform: uppercase; margin: 8px 6px 2px; }
+.side .ch { padding: 4px 8px; border-radius: 4px; cursor: pointer; color: var(--mute); }
+.side .ch:hover { background: var(--panel2); }
+.side .ch.sel { background: var(--panel2); color: var(--text); }
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.msgs { flex: 1; overflow: auto; padding: 12px 16px; background: var(--panel2); }
+.msg { display: flex; gap: 10px; margin-bottom: 10px; }
+.msg img { width: 32px; height: 32px; border-radius: 50%; }
+.msg .a { font-weight: 600; } .msg .t { color: var(--mute); font-size: 11px; margin-left: 6px; }
+.msg .c { white-space: pre-wrap; word-break: break-word; }
+.voice { padding: 14px 16px; background: var(--panel); border-top: 1px solid #1a1b1e; }
+.voice h3 { margin: 0 0 8px; font-size: 14px; }
+.members { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.members span { background: var(--panel2); padding: 3px 9px; border-radius: 12px; }
+.members span.speaking { outline: 2px solid var(--ok); }
+.page { padding: 20px 28px; overflow: auto; flex: 1; }
+.page h2 { margin-top: 0; }
+.panel { background: var(--panel); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; max-width: 760px; }
+.panel h3 { margin: 0 0 4px; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid #3f4147; }
+.tag { background: var(--panel2); padding: 1px 7px; border-radius: 10px; font-size: 12px; color: var(--mute); }
+.hint { color: var(--mute); font-size: 12px; margin-top: 4px; }
+.toast { position: fixed; right: 16px; bottom: 16px; background: var(--panel); border-left: 4px solid var(--accent); padding: 10px 14px; border-radius: 4px; max-width: 360px; }
+.toast.bad { border-color: var(--bad); }
