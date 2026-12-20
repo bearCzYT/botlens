@@ -15,7 +15,7 @@ A folder copied in by hand runs only after you press *Trust* in the plugin manag
 
 ## Context (`ctx`)
 `bus` (events), `rpc(name, fn)` (callable from the UI as `<id>.<name>`), `connections` (get/secret/create/remove), `settings` (get/set),
-`exporters.register({ id, label, fields, run })`, `outputDir`, `dataDir`, `log`.
+`call(name, args)` (use another plugin, e.g. `discord.sendMessage`, `report.complete`), `exporters.register({ id, label, fields, run })`, `outputDir`, `dataDir`, `log`.
 
 ## Events
 `recording.finished`, `voice.pcm`, `pipeline {dir,stage,state,pct,detail}`, `transcript.ready`, `report.deliver`, `caption`, `settings.suggest`.

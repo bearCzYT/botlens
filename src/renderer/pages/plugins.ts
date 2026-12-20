@@ -53,7 +53,8 @@ export async function pluginsPage(into: HTMLElement) {
         h('span', { class: 'grow' }),
         p.builtin ? null : h('label', { class: 'check', style: 'margin:0' }, h('input', { type: 'checkbox', checked: p.enabled, disabled: p.tampered, onchange: (e: Event) =>
           guard(async () => { await api.call('plugins.setEnabled', { id: p.id, on: (e.target as HTMLInputElement).checked }); await render(); }) }), 'Enabled')),
-        h('div', { class: 'mute' }, p.description ?? ''), p.error ? h('div', { class: 'err' }, p.error) : "");
+        h('div', { class: 'mute' }, p.description ?? ''), p.error ? h('div', { class: 'err' }, p.error) : "",
+        ...(p.dependsOn ?? []).filter(d => !list.find(x => x.id === d && x.enabled)).map(d => h('div', { class: 'hint bad' }, `Needs the "${d}" plugin installed and enabled.`)));
       if (p.untrusted) body.append(h('div', { class: 'hint' }, 'This plugin was copied in by hand, not installed from the catalogue. It can read your recordings and secrets it is given. Only trust code you have reviewed.'),
         h('button', { class: 'ghost tiny', onclick: () => confirm(`Trust and allow "${p.name}" to run?`) && guard(async () => { await api.call('plugins.trust', { id: p.id }); await render(); }) }, 'Trust this plugin'));
       if (p.enabled && p.ui) {

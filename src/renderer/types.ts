@@ -9,7 +9,7 @@ export type SettingField =
 
 export type PluginInfo = {
   id: string; name: string; version: string; description?: string; builtin?: boolean; enabled: boolean; external: boolean;
-  untrusted: boolean; tampered: boolean; error?: string; requires?: string[];
+  untrusted: boolean; tampered: boolean; error?: string; requires?: string[]; dependsOn?: string[];
   ui?: { settings?: SettingField[]; actions?: { id: string; label: string; rpc: string; confirm?: string; danger?: boolean }[]; statusRpc?: string };
   recordingStage?: { id: string; label: string; output: string; needs: string; run: { label: string; rpc: string } };
   voiceControls?: { id: string; label: string; icon: string; rpc: string }[];

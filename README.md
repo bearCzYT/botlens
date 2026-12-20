@@ -17,7 +17,7 @@ from the [plugin catalogue](https://github.com/bearCzYT/botlens-plugins) inside 
 - **Settings page** – see and delete everything that is stored.
 
 ## Plugins (downloaded on demand)
-`transcribe` (any OpenAI-compatible Whisper endpoint), `report` (15 LLM vendors incl. Anthropic, OpenAI, Gemini, DeepSeek, Azure, Grok, Mistral, Groq, OpenRouter, Ollama…),
+`transcribe` (any OpenAI-compatible Whisper endpoint), `action-items`, `meeting-chat` (ask questions about your meetings in a Discord channel), `audio-post` (mix-down), `report` (15 LLM vendors incl. Anthropic, OpenAI, Gemini, DeepSeek, Azure, Grok, Mistral, Groq, OpenRouter, Ollama…),
 `whisper-local` (one-click whisper.cpp), `captions` (live captions), `export-pdf`, `export-email`, `export-webhook`.
 Writing your own: [docs/PLUGINS.md](docs/PLUGINS.md).
 
@@ -26,6 +26,7 @@ Writing your own: [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## Run
 Requires [Node.js LTS](https://nodejs.org) and Windows (other OSes should work, untested).
+**New here? See [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md)** (install, bot setup, quick tour).
 Double-click `BotLens.bat` (first start installs and builds), or `npm install && npm run dev`.
 Portable exe: `npm run dist` (output in `release/`).
 
@@ -35,7 +36,7 @@ Portable exe: `npm run dist` (output in `release/`).
 3. Invite the bot with *View Channel*, *Send Messages*, *Connect* (and *Read Message History*).
 
 ## More
-[Architecture](docs/ARCHITECTURE.md) · [Plugins](docs/PLUGINS.md) · [Roadmap](docs/ROADMAP.md) · [Security](SECURITY.md) · [Policy](POLICY.md)
+[Getting started](docs/GETTING-STARTED.md) · [Architecture](docs/ARCHITECTURE.md) · [Plugins](docs/PLUGINS.md) · [Roadmap](docs/ROADMAP.md) · [Security](SECURITY.md) · [Policy](POLICY.md)
 
 Tell people when they are recorded – read [POLICY.md](POLICY.md).
 

@@ -54,6 +54,8 @@ export interface PluginManifest {
   description?: string;
   /** Connection kinds the plugin needs (informational). */
   requires?: ConnectionKind[];
+  /** Ids of other plugins this one calls into (shown as a hint in the plugin manager). */
+  dependsOn?: string[];
   /** Fixed plugins (core functionality) cannot be disabled. */
   builtin?: boolean;
   ui?: {
@@ -120,6 +122,8 @@ export interface PluginContext {
   exporters: { register(e: Exporter): void };
   /** Expose a method callable from the UI as `<pluginId>.<name>`. */
   rpc(name: string, handler: (args: any) => unknown | Promise<unknown>): void;
+  /** Call another enabled plugin's method, e.g. `call("discord.sendMessage", {...})`. */
+  call(name: string, args?: unknown): Promise<unknown>;
 }
 
 export interface Plugin {

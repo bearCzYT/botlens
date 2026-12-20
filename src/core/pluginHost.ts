@@ -185,6 +185,7 @@ export class PluginHost {
         create: i => store.create(i), remove: cid => store.remove(cid),
       },
       exporters: { register: x => { this.exporters.set(x.id, { ...x, pluginId: id }); e.exporters.push(x.id); } },
+      call: (name, args) => this.call(name, args),
       rpc: (name, handler) => { const key = `${id}.${name}`; this.rpcs.set(key, handler); e.rpcs.push(key); },
     };
     try {
