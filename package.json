@@ -53,7 +53,7 @@
   },
   "dependencies": {
     "@discordjs/voice": "^0.19.2",
-    "@snazzah/davey": "^0.1.6",
+    "@snazzah/davey": "^0.2.1",
     "discord.js": "^14.26.0",
     "electron-updater": "^6.8.11",
     "opusscript": "^0.1.1"
