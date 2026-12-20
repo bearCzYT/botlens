@@ -1,7 +1,7 @@
 // Renderer: plain TS (no bundler). Everything lives in one IIFE to avoid globals.
 (() => {
   type Conn = { id: string; kind: string; name: string; config: Record<string, string>; hasSecret: boolean };
-  const api = (window as any).botlens as {
+  let api = (window as any).botlens as {
     call(name: string, args?: unknown): Promise<any>;
     onEvent(fn: (e: string, p: any) => void): void;
   };
@@ -15,11 +15,35 @@
     for (const [k, v] of Object.entries(props)) {
       if (k === 'class') el.className = v;
       else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+      else if (k.startsWith('data-')) el.setAttribute(k, v);
       else if (v !== undefined && v !== false) (el as any)[k] = v;
     }
     for (const kid of kids) if (kid != null) el.append(kid);
     return el;
   }
+
+  // Static, trusted SVG icon paths (24x24, stroke based).
+  const ICONS: Record<string, string> = {
+    bot: '<rect x="3" y="8" width="18" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="8.5" cy="14" r="1"/><circle cx="15.5" cy="14" r="1"/>',
+    hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
+    volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>',
+    mic: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
+    headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
+    rec: '<circle cx="12" cy="12" r="8"/>',
+    stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+    send: '<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>',
+    user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    pkg: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+    sliders: '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+    disc: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/>',
+    server: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+    chevron: '<polyline points="6 9 12 15 18 9"/>',
+  };
+  const icon = (name: string, size = 18) => h('span', {
+    class: 'ico', innerHTML: `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] ?? ''}</svg>`,
+  });
+
   function toast(msg: string, bad = false) {
     const t = h('div', { class: 'toast' + (bad ? ' bad' : '') }, msg);
     document.body.append(t);
@@ -41,17 +65,16 @@
     const save = h('input', { type: 'checkbox' }) as HTMLInputElement;
     const name = h('input', { placeholder: 'Connection name (e.g. My server bot)' }) as HTMLInputElement;
     const err = h('div', { class: 'err' });
-    const btn = h('button', {}, 'Connect') as HTMLButtonElement;
-    const newBox = h('div', {},
-      h('label', {}, 'Token'), token,
-      h('label', { class: 'check' }, save, 'Save this token (encrypted by the OS)'),
-      h('div', { id: 'nameBox' }, h('label', {}, 'Name'), name));
+    const btn = h('button', { class: 'wide' }, 'Connect') as HTMLButtonElement;
+    const nameBox = h('div', {}, h('label', {}, 'Name'), name);
+    const newBox = h('div', {}, h('label', {}, 'Token'), token,
+      h('label', { class: 'check' }, save, 'Save this token (encrypted by the OS)'), nameBox);
     const refresh = () => {
-      const isNew = !sel.value;
-      newBox.style.display = isNew ? '' : 'none';
-      (newBox.querySelector('#nameBox') as HTMLElement).style.display = save.checked ? '' : 'none';
+      newBox.style.display = sel.value ? 'none' : '';
+      nameBox.style.display = save.checked ? '' : 'none';
     };
     sel.onchange = save.onchange = refresh; refresh();
+    token.onkeydown = e => { if (e.key === 'Enter') btn.click(); };
     btn.onclick = async () => {
       err.textContent = ''; btn.disabled = true; btn.textContent = 'Connecting…';
       try {
@@ -71,33 +94,42 @@
         btn.disabled = false; btn.textContent = 'Connect';
       }
     };
-    root.replaceChildren(h('div', { class: 'center' }, h('div', { class: 'card' },
-      h('h1', {}, 'BotLens'), h('div', { class: 'mute' }, 'Connect to Discord as your bot'),
-      h('label', {}, 'Connection'), sel, newBox, h('div', { style: 'margin-top:16px' }, btn), err,
-      h('div', { class: 'hint' }, 'The token never leaves this computer except to Discord.'))));
+    root.replaceChildren(h('div', { class: 'login' },
+      h('div', { class: 'login-art' }, h('div', { class: 'logo big' }, icon('bot', 34)), h('h1', {}, 'BotLens'),
+        h('p', {}, 'See Discord through your bot. Join voice, record meetings, get reports.'),
+        h('ul', {}, h('li', {}, 'Voice receive with end-to-end encryption (DAVE)'), h('li', {}, 'Per-speaker recordings & transcripts'),
+          h('li', {}, 'Plugins and connections for any LLM'))),
+      h('div', { class: 'login-form' }, h('h2', {}, 'Connect your bot'),
+        h('label', {}, 'Connection'), sel, newBox, h('div', { style: 'margin-top:18px' }, btn), err,
+        h('div', { class: 'hint' }, 'The token never leaves this computer except to Discord.'))));
   }
 
   /* ---------------- app shell ---------------- */
   let page: 'servers' | 'recordings' | 'profile' | 'plugins' | 'settings' = 'servers';
-  function showApp(bot: { username: string; avatar: string; messageContent: boolean }) {
+  let botInfo = { id: '', username: '', avatar: '', messageContent: true };
+  function showApp(bot: typeof botInfo) {
+    botInfo = bot;
     const content = h('div', { class: 'body' });
     const navBtns: Record<string, HTMLElement> = {};
     const go = (p: typeof page) => {
       page = p;
-      for (const [k, b] of Object.entries(navBtns)) b.className = k === p ? 'active' : '';
-      if (p === 'servers') serversPage(content, bot.messageContent);
+      for (const [k, b] of Object.entries(navBtns)) b.classList.toggle('active', k === p);
+      if (p === 'servers') serversPage(content);
       if (p === 'recordings') recordingsPage(content);
       if (p === 'profile') profilePage(content);
       if (p === 'plugins') pluginsPage(content);
       if (p === 'settings') settingsPage(content);
     };
-    const nav = h('nav');
-    for (const [k, label] of [['servers', 'Servers'], ['recordings', 'Recordings'], ['profile', 'Bot profile'], ['plugins', 'Plugins & add-ons'], ['settings', 'Settings']] as const) {
-      navBtns[k] = h('button', { onclick: () => go(k) }, label); nav.append(navBtns[k]);
+    const rail = h('nav', { class: 'rail' }, h('div', { class: 'logo' }, icon('bot', 22)));
+    for (const [k, label, ic] of [['servers', 'Servers', 'server'], ['recordings', 'Recordings', 'disc'], ['profile', 'Bot profile', 'user'],
+      ['plugins', 'Plugins & add-ons', 'pkg'], ['settings', 'Settings', 'sliders']] as const) {
+      navBtns[k] = h('button', { class: 'rail-btn', title: label, onclick: () => go(k) }, icon(ic, 20), h('span', {}, label));
+      rail.append(navBtns[k]);
     }
-    const disconnect = h('button', { class: 'ghost', onclick: async () => { await api.call('discord.disconnect'); showLogin(); } }, 'Disconnect');
-    root.replaceChildren(h('div', { class: 'shell' },
-      h('header', {}, h('img', { src: bot.avatar }), h('b', {}, bot.username), h('span', { class: 'tag' }, 'bot'), nav, disconnect), content));
+    rail.append(h('div', { class: 'grow' }),
+      h('div', { class: 'me', title: `Logged in as ${bot.username}` }, h('img', { src: bot.avatar }), h('b', {}, bot.username)),
+      h('button', { class: 'rail-btn', title: 'Disconnect', onclick: async () => { await api.call('discord.disconnect'); showLogin(); } }, icon('logout', 20), h('span', {}, 'Disconnect')));
+    root.replaceChildren(h('div', { class: 'shell' }, rail, content));
     go('servers');
     pushConfig();
     applyPresence();
@@ -156,10 +188,175 @@
       }) }, 'Save profile')),
       h('div', { class: 'hint' }, 'Discord limits what bots can change: username ~2×/hour, avatar/banner are rate-limited, and bots cannot set pronouns, a custom accent colour or badges via the API. Banner needs the bot to have one available.')));
   }
-  on('discord.closed', () => { /* connection dropped */ });
 
-  /* ---------------- servers page ---------------- */
-  // Playback of bot's received audio (only while "listen" is on).
+  /* ---------------- message rendering ---------------- */
+  type Maps = {
+    users: Record<string, string>;
+    channels: Record<string, { name: string; voice: boolean }>;
+    roles: Record<string, { name: string; color: string }>;
+  };
+  type Msg = {
+    id: string; channelId: string; authorId: string; author: string; color: string; bot: boolean; avatar: string; content: string;
+    attachments: { name: string; url: string; type: string; size: number }[];
+    embeds: { title: string; description: string; url: string; color: string; image: string }[];
+    at: number; edited: boolean;
+  } & Maps;
+
+  let goChannel: (id: string) => void = () => {};
+  let insertIntoComposer: (text: string) => void = () => {};
+  const knownUsers = new Map<string, string>(); // lowercase display name -> id
+
+  function fmtTimestamp(unix: number, style: string): string {
+    const d = new Date(unix * 1000);
+    const o = (x: Intl.DateTimeFormatOptions) => d.toLocaleString(undefined, x);
+    switch (style) {
+      case 't': return o({ timeStyle: 'short' });
+      case 'T': return o({ timeStyle: 'medium' });
+      case 'd': return o({ dateStyle: 'short' });
+      case 'D': return o({ dateStyle: 'long' });
+      case 'F': return o({ dateStyle: 'full', timeStyle: 'short' });
+      case 'R': {
+        const s = Math.round((d.getTime() - Date.now()) / 1000);
+        const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+        for (const [u, n] of [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]] as const)
+          if (Math.abs(s) >= n) return rtf.format(Math.round(s / n), u);
+        return rtf.format(s, 'second');
+      }
+      default: return o({ dateStyle: 'long', timeStyle: 'short' });
+    }
+  }
+
+  const INLINE = /(<@!?\d+>|<@&\d+>|<#\d+>|<a?:\w+:\d+>|<t:\d+(?::[tTdDfFR])?>|https?:\/\/[^\s<>]+|`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_|@everyone|@here)/g;
+
+  function inline(text: string, m: Maps, into: Node) {
+    let last = 0;
+    for (const x of text.matchAll(INLINE)) {
+      const i = x.index ?? 0, t = x[0];
+      if (i > last) into.appendChild(document.createTextNode(text.slice(last, i)));
+      last = i + t.length;
+      let mm: RegExpMatchArray | null;
+      if ((mm = t.match(/^<@!?(\d+)>$/))) {
+        const id = mm[1], name = m.users[id] ?? 'unknown-user';
+        into.appendChild(h('span', { class: 'mention user', title: 'Click to mention', onclick: () => insertIntoComposer(`<@${id}> `) }, '@' + name));
+      } else if ((mm = t.match(/^<@&(\d+)>$/))) {
+        const r = m.roles[mm[1]];
+        into.appendChild(h('span', { class: 'mention role', style: r?.color ? `color:${r.color};background:${r.color}22` : '' }, '@' + (r?.name ?? 'unknown-role')));
+      } else if ((mm = t.match(/^<#(\d+)>$/))) {
+        const id = mm[1], c = m.channels[id];
+        into.appendChild(h('a', { class: 'mention channel', href: '#', title: 'Open channel', onclick: (e: Event) => { e.preventDefault(); goChannel(id); } },
+          icon(c?.voice ? 'volume' : 'hash', 13), c?.name ?? 'unknown-channel'));
+      } else if ((mm = t.match(/^<(a?):\w+:(\d+)>$/))) {
+        into.appendChild(h('img', { class: 'emoji', src: `https://cdn.discordapp.com/emojis/${mm[2]}.${mm[1] ? 'gif' : 'webp'}?size=48`, alt: ':emoji:' }));
+      } else if ((mm = t.match(/^<t:(\d+)(?::([tTdDfFR]))?>$/))) {
+        into.appendChild(h('span', { class: 'mention ts' }, fmtTimestamp(Number(mm[1]), mm[2] ?? 'f')));
+      } else if (t === '@everyone' || t === '@here') {
+        into.appendChild(h('span', { class: 'mention role' }, t));
+      } else if (t.startsWith('http')) {
+        const url = t.replace(/[.,;:!?)\]]+$/, ''), rest = t.slice(url.length);
+        into.appendChild(h('a', { class: 'link', href: url, title: url, onclick: (e: Event) => { e.preventDefault(); api.call('shell.openExternal', { url }).catch(() => {}); } }, url));
+        if (rest) into.appendChild(document.createTextNode(rest));
+      } else if (t.startsWith('`')) {
+        into.appendChild(h('code', {}, t.slice(1, -1)));
+      } else {
+        const wrap = t.startsWith('**') ? 'strong' : t.startsWith('__') ? 'u' : t.startsWith('~~') ? 's' : 'em';
+        const n = wrap === 'em' ? 1 : 2;
+        const el = h(wrap); inline(t.slice(n, -n), m, el); into.appendChild(el);
+      }
+    }
+    if (last < text.length) into.appendChild(document.createTextNode(text.slice(last)));
+  }
+
+  function renderContent(text: string, m: Maps): DocumentFragment {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const x of text.matchAll(/```(?:[\w+-]*\n)?([\s\S]*?)```/g)) {
+      const i = x.index ?? 0;
+      if (i > last) inline(text.slice(last, i), m, frag);
+      frag.appendChild(h('pre', { class: 'codeblock' }, x[1].replace(/\n$/, '')));
+      last = i + x[0].length;
+    }
+    if (last < text.length) inline(text.slice(last), m, frag);
+    return frag;
+  }
+
+  const dayKey = (t: number) => new Date(t).toDateString();
+  function msgEl(m: Msg, prev?: Msg): HTMLElement {
+    knownUsers.set(m.author.toLowerCase(), m.authorId);
+    for (const [id, n] of Object.entries(m.users)) knownUsers.set(n.toLowerCase(), id);
+    const newDay = !prev || dayKey(prev.at) !== dayKey(m.at);
+    const compact = !!prev && !newDay && prev.authorId === m.authorId && m.at - prev.at < 5 * 60_000;
+    const time = new Date(m.at).toLocaleTimeString(undefined, { timeStyle: 'short' });
+    const hidden = !m.content && !m.attachments.length && !m.embeds.length && !m.bot && m.authorId !== botInfo.id;
+    const body = h('div', { class: 'text' });
+    if (m.content) body.append(renderContent(m.content, m));
+    else if (hidden) body.append(h('i', { class: 'mute' }, 'Message content hidden. Enable the Message Content intent for this bot in the Developer Portal.'));
+    for (const a of m.attachments) {
+      if (a.type.startsWith('image/')) body.append(h('img', { class: 'att', src: a.url, alt: a.name }));
+      else body.append(h('div', { class: 'file' }, icon('pkg', 14), `${a.name} · ${(a.size / 1024).toFixed(0)} kB`));
+    }
+    for (const e of m.embeds) {
+      body.append(h('div', { class: 'embed', style: e.color ? `border-color:${e.color}` : '' },
+        e.title ? h('div', { class: 'et' }, e.title) : null, e.description ? h('div', { class: 'ed' }, e.description) : null,
+        e.image ? h('img', { class: 'att', src: e.image }) : null));
+    }
+    const row = h('div', { class: 'msg' + (compact ? ' compact' : '') },
+      compact ? h('span', { class: 'gutter-time' }, time) : h('img', { class: 'avatar', src: m.avatar }),
+      h('div', { class: 'mbody' },
+        compact ? null : h('div', { class: 'mhead' }, h('span', { class: 'author', style: m.color ? `color:${m.color}` : '' }, m.author),
+          m.bot ? h('span', { class: 'tag bot-tag' }, 'BOT') : null, h('span', { class: 't' }, time), m.edited ? h('span', { class: 't' }, '(edited)') : null),
+        body));
+    if (!newDay) return row;
+    const sep = h('div', {}, h('div', { class: 'daysep' }, h('span', {}, new Date(m.at).toLocaleDateString(undefined, { dateStyle: 'full' }))), row);
+    sep.style.display = 'contents';
+    return sep;
+  }
+
+  /* ---------------- voice state (global, survives tab switches) ---------------- */
+  const V = { channelId: null as string | null, name: '', members: [] as any[], listening: false, mic: false, recording: false, startedAt: 0, speakers: new Set<string>(), status: '' };
+  let voiceRefresh: (() => void) | undefined;
+  let micHandle: { ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | undefined;
+  const chIndex: Record<string, { id: string; name: string; type: string; guildId: string }> = {};
+
+  on('voice.state', s => {
+    V.channelId = s.channelId; V.members = s.members ?? []; V.listening = !!s.listening;
+    if (s.name) V.name = s.name;
+    if (!s.channelId) { V.speakers.clear(); void stopMic(); }
+    voiceRefresh?.();
+  });
+  on('voice.speaking', p => { p.on ? V.speakers.add(p.userId) : V.speakers.delete(p.userId); document.querySelectorAll(`[data-uid="${p.userId}"]`).forEach(e => e.classList.toggle('speaking', p.on)); });
+  on('recording.state', s => { V.recording = s.recording; V.startedAt = s.startedAt ?? 0; V.status = s.recording ? 'Recording…' : V.status; voiceRefresh?.(); });
+  on('recording.finished', () => { toast('Recording saved – follow progress in the Recordings tab'); });
+  on('pipeline', p => { if (p.stage !== 'record') { V.status = `${p.stage}: ${p.state}${p.detail ? ' – ' + p.detail : ''}`; voiceRefresh?.(); } });
+  on('voice.speak', p => { V.mic = p.on; voiceRefresh?.(); });
+  on('transcript.ready', () => toast('Transcript ready'));
+  on('report.ready', () => toast('Report ready'));
+
+  async function stopMic() {
+    if (!micHandle) return;
+    const m = micHandle; micHandle = undefined;
+    m.node.disconnect(); m.stream.getTracks().forEach(t => t.stop()); await m.ctx.close().catch(() => {});
+    await api.call('discord.speakStop').catch(() => {});
+    V.mic = false; voiceRefresh?.();
+  }
+  async function toggleMic() {
+    if (micHandle) { await stopMic(); return; }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    const ctx = new AudioContext({ sampleRate: 48000 });
+    const src = ctx.createMediaStreamSource(stream);
+    const node = ctx.createScriptProcessor(2048, 1, 1);
+    await api.call('discord.speakStart');
+    node.onaudioprocess = e => {
+      const mono = e.inputBuffer.getChannelData(0);
+      const out = new Int16Array(mono.length * 2);
+      for (let i = 0; i < mono.length; i++) { const v = Math.max(-1, Math.min(1, mono[i])) * 32767; out[2 * i] = v; out[2 * i + 1] = v; }
+      api.call('discord.speakChunk', new Uint8Array(out.buffer)).catch(() => {});
+    };
+    src.connect(node); node.connect(ctx.destination);
+    micHandle = { ctx, stream, node };
+    V.mic = true; voiceRefresh?.();
+  }
+
+  // Playback of the bot's received audio (only while "listen" is on).
   let actx: AudioContext | undefined;
   const nextAt: Record<string, number> = {};
   on('voice.ui-audio', (p: { userId: string; pcm: Uint8Array }) => {
@@ -174,120 +371,137 @@
     src.start(t); nextAt[p.userId] = t + buf.duration;
   });
 
-  async function serversPage(into: HTMLElement, messageContent: boolean) {
+  /* ---------------- servers page ---------------- */
+  const msgCache: Record<string, Msg[]> = {};
+  let currentText = '';
+  let chatAppend: ((m: Msg) => void) | undefined;
+  on('discord.message', (m: Msg) => {
+    (msgCache[m.channelId] ??= []).push(m);
+    if (m.channelId === currentText) chatAppend?.(m);
+  });
+
+  async function serversPage(into: HTMLElement) {
     const side = h('div', { class: 'side' });
-    const msgs = h('div', { class: 'msgs' });
-    const voice = h('div', { class: 'voice', style: 'display:none' });
-    const main = h('div', { class: 'main' },
-      messageContent ? null : h('div', { class: 'hint', style: 'padding:6px 16px' }, 'Message Content intent is off for this bot: message text from others is hidden.'),
-      msgs, voice);
+    const tree = h('div', { class: 'tree' });
+    const dock = h('div', { class: 'dock' });
+    side.append(h('div', { class: 'side-title' }, 'Servers'), tree, dock);
+    const main = h('div', { class: 'main' });
     into.replaceChildren(side, main);
-    let curText = '';
+    main.append(h('div', { class: 'empty' }, icon('server', 40), h('div', {}, 'Pick a channel on the left'),
+      botInfo.messageContent ? null : h('div', { class: 'hint' }, 'Message Content intent is off: message text from others is hidden.')));
+
+    /* voice dock: always visible while the bot is in a voice channel */
+    let timer: number | undefined;
+    const btn = (ic: string, label: string, active: boolean, fn: () => void, cls = '') =>
+      h('button', { class: `ibtn ${active ? 'on' : ''} ${cls}`, title: label, onclick: () => guard(async () => fn()) }, icon(ic, 18));
+    const renderDock = () => {
+      clearInterval(timer);
+      if (!V.channelId) { dock.style.display = 'none'; return; }
+      dock.style.display = '';
+      const rec = h('div', { class: 'dock-status' });
+      const tick = () => {
+        rec.textContent = V.recording
+          ? `● REC ${new Date(Date.now() - V.startedAt).toISOString().substr(11, 8)}`
+          : (V.status || 'Muted · not listening');
+        rec.classList.toggle('rec', V.recording);
+      };
+      tick(); if (V.recording) timer = window.setInterval(tick, 1000);
+      dock.replaceChildren(
+        h('div', { class: 'dock-title' }, icon('volume', 15), V.name || 'Voice'),
+        rec,
+        h('div', { class: 'dock-btns' },
+          btn('headphones', V.listening ? 'Stop listening' : 'Listen through bot', V.listening, () => api.call('discord.setListen', { on: !V.listening })),
+          btn('mic', V.mic ? 'Stop speaking' : 'Speak through bot', V.mic, () => toggleMic()),
+          btn(V.recording ? 'stop' : 'rec', V.recording ? 'Stop recording' : 'Start meeting recording', V.recording,
+            () => V.recording ? api.call('recorder.stop') : api.call('recorder.start', { channel: V.name }), V.recording ? 'danger' : 'rec'),
+          btn('logout', 'Leave channel', false, () => api.call('discord.leaveVoice'), 'leave')));
+    };
+
+    /* voice room view */
+    let roomChannel = '';
+    const renderRoom = async (room: HTMLElement, c: { id: string; name: string }) => {
+      const joined = V.channelId === c.id;
+      let members: any[] = joined ? V.members : await api.call('discord.channelMembers', { channelId: c.id }).catch(() => []);
+      room.replaceChildren(
+        h('div', { class: 'chead' }, icon('volume', 18), h('b', {}, c.name), h('span', { class: 'grow' }),
+          h('button', { class: joined ? 'danger' : '', onclick: () => guard(async () => {
+            if (joined) await api.call('discord.leaveVoice'); else await api.call('discord.joinVoice', { channelId: c.id });
+          }) }, joined ? 'Leave channel' : 'Join as bot')),
+        h('div', { class: 'room' },
+          h('div', { class: 'members' }, ...(members.length ? members.map((u: any) =>
+            h('div', { class: 'member' + (V.speakers.has(u.id) ? ' speaking' : ''), 'data-uid': u.id },
+              h('img', { src: u.avatar }), h('span', {}, u.name), u.bot ? h('span', { class: 'tag bot-tag' }, 'BOT') : null))
+            : [h('div', { class: 'mute' }, 'Nobody in this channel.')])),
+          h('div', { class: 'hint', style: 'margin-top:18px' }, joined
+            ? 'The bot is connected muted. Use the controls on the left to listen, speak or record. Tell participants they are being recorded.'
+            : 'Join to listen, speak or record. The bot joins muted; nothing is heard or recorded until you enable it.')));
+    };
+    voiceRefresh = () => { renderDock(); if (roomChannel && page === 'servers') { const r = main.querySelector('.voiceroom') as HTMLElement | null; const c = chIndex[roomChannel]; if (r && c) void renderRoom(r, c); } };
+
+    /* text channel view */
+    const openText = async (c: { id: string; name: string }) => {
+      currentText = c.id; roomChannel = '';
+      const list = h('div', { class: 'msgs' });
+      const input = h('textarea', { rows: 1, placeholder: `Message #${c.name} as ${botInfo.username}`, maxLength: 2000 }) as HTMLTextAreaElement;
+      const send = async () => {
+        let text = input.value.trim(); if (!text) return;
+        // Friendly syntax: @Name and #channel are converted to real mentions.
+        text = text.replace(/(^|\s)@([^\s@#<]+)/g, (full, sp, n) => knownUsers.has(n.toLowerCase()) ? `${sp}<@${knownUsers.get(n.toLowerCase())}>` : full)
+          .replace(/(^|\s)#([\w-]+)/g, (full, sp, n) => { const t = Object.values(chIndex).find(x => x.name === n); return t ? `${sp}<#${t.id}>` : full; });
+        input.disabled = true;
+        const ok = await guard(() => api.call('discord.sendMessage', { channelId: c.id, content: text }).then(() => true));
+        input.disabled = false; input.focus();
+        if (ok) { input.value = ''; input.style.height = ''; }
+      };
+      input.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } };
+      input.oninput = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 160) + 'px'; };
+      insertIntoComposer = t => { input.value += t; input.focus(); };
+      main.replaceChildren(
+        h('div', { class: 'chead' }, icon('hash', 18), h('b', {}, c.name), h('span', { class: 'grow' }), h('span', { class: 'hint', style: 'margin:0' }, 'Tip: type @Name or #channel; click a mention to reuse it')),
+        list,
+        h('div', { class: 'composer' }, input, h('button', { class: 'send', title: 'Send (Enter)', onclick: send }, icon('send', 18))));
+      let prev: Msg | undefined;
+      const add = (m: Msg) => { list.append(msgEl(m, prev)); prev = m; list.scrollTop = list.scrollHeight; };
+      chatAppend = add;
+      list.append(h('div', { class: 'mute', style: 'padding:16px' }, 'Loading…'));
+      const msgs: Msg[] = await guard(() => api.call('discord.messages', { channelId: c.id })) ?? [];
+      if (currentText !== c.id) return;
+      list.replaceChildren(); msgCache[c.id] = msgs; prev = undefined;
+      msgs.forEach(add);
+      if (!msgs.length) list.append(h('div', { class: 'mute', style: 'padding:16px' }, 'No messages to show.'));
+      input.focus();
+    };
+
+    const select = (id: string) => {
+      const c = chIndex[id]; if (!c) return;
+      tree.querySelectorAll('.ch.sel').forEach(x => x.classList.remove('sel'));
+      tree.querySelector(`[data-ch="${id}"]`)?.classList.add('sel');
+      if (c.type === 'text') void openText(c);
+      else {
+        currentText = ''; chatAppend = undefined; roomChannel = id;
+        const room = h('div', { class: 'voiceroom' });
+        main.replaceChildren(room); void renderRoom(room, c);
+      }
+    };
+    goChannel = select;
+
     const guilds = await guard(() => api.call('discord.guilds')) ?? [];
-    let selected = '';
     for (const g of guilds) {
-      side.append(h('div', { class: 'guild' }, g.icon ? h('img', { src: g.icon }) : null, g.name));
+      const group = h('div', { class: 'group' });
+      const head = h('div', { class: 'guild', onclick: () => group.classList.toggle('collapsed') },
+        g.icon ? h('img', { src: g.icon }) : h('span', { class: 'gi' }, g.name.slice(0, 1)), h('span', { class: 'gn' }, g.name), icon('chevron', 14));
+      tree.append(head, group);
       let cat = '\u0000';
       for (const c of g.channels) {
-        if (c.parent !== cat) { cat = c.parent; if (cat) side.append(h('div', { class: 'cat' }, cat)); }
-        const el = h('div', { class: 'ch' }, (c.type === 'text' ? '# ' : '🔊 ') + c.name);
-        el.onclick = async () => {
-          side.querySelectorAll('.ch.sel').forEach(x => x.classList.remove('sel'));
-          el.classList.add('sel'); selected = c.id;
-          if (c.type === 'text') {
-            curText = c.id; voice.style.display = 'none';
-            const list = await guard(() => api.call('discord.messages', { channelId: c.id })) ?? [];
-            msgs.replaceChildren(...list.map(msgEl)); msgs.scrollTop = msgs.scrollHeight;
-          } else { voicePanel(voice, c.id, c.name); }
-        };
-        side.append(el);
+        chIndex[c.id] = { id: c.id, name: c.name, type: c.type, guildId: g.id };
+        if (c.parent !== cat) { cat = c.parent; if (cat) group.append(h('div', { class: 'cat' }, cat)); }
+        group.append(h('div', { class: 'ch', 'data-ch': c.id, onclick: () => select(c.id) },
+          icon(c.type === 'text' ? 'hash' : 'volume', 15), h('span', {}, c.name)));
       }
     }
-    on('discord.message', m => {
-      if (m.channelId !== curText) return;
-      msgs.append(msgEl(m)); msgs.scrollTop = msgs.scrollHeight;
-    });
-    void selected;
-  }
-  const msgEl = (m: any) => h('div', { class: 'msg' }, h('img', { src: m.avatar }),
-    h('div', {}, h('div', {}, h('span', { class: 'a' }, m.author), h('span', { class: 't' }, new Date(m.at).toLocaleString())),
-      h('div', { class: 'c' }, m.content || (m.attachments.length ? `[${m.attachments.join(', ')}]` : ''))));
-
-  function voicePanel(el: HTMLElement, channelId: string, name: string) {
-    el.style.display = '';
-    const members = h('div', { class: 'members' });
-    const joinBtn = h('button', {}, 'Join channel') as HTMLButtonElement;
-    const listenBtn = h('button', { class: 'ghost', disabled: true }, '🎧 Listen through bot: off') as HTMLButtonElement;
-    const micBtn = h('button', { class: 'ghost', disabled: true, title: 'Send your microphone to the voice channel through the bot' }, '🎤 Speak through bot: off') as HTMLButtonElement;
-    let mic: { ctx: AudioContext; stream: MediaStream; node: ScriptProcessorNode } | undefined;
-    const stopMic = async () => {
-      if (!mic) return;
-      const m = mic; mic = undefined;
-      m.node.disconnect(); m.stream.getTracks().forEach(t => t.stop()); await m.ctx.close();
-      await api.call('discord.speakStop').catch(() => {});
-      sync();
-    };
-    micBtn.onclick = () => guard(async () => {
-      if (mic) { await stopMic(); return; }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-      const ctx = new AudioContext({ sampleRate: 48000 });
-      const src = ctx.createMediaStreamSource(stream);
-      const node = ctx.createScriptProcessor(2048, 1, 1);
-      await api.call('discord.speakStart');
-      node.onaudioprocess = e => {
-        const mono = e.inputBuffer.getChannelData(0);
-        const out = new Int16Array(mono.length * 2);
-        for (let i = 0; i < mono.length; i++) {
-          const v = Math.max(-1, Math.min(1, mono[i])) * 32767;
-          out[2 * i] = v; out[2 * i + 1] = v;
-        }
-        api.call('discord.speakChunk', new Uint8Array(out.buffer)).catch(() => {});
-      };
-      src.connect(node); node.connect(ctx.destination);
-      mic = { ctx, stream, node };
-      sync();
-    });
-    const recBtn = h('button', { class: 'ghost', disabled: true }, '⏺ Start meeting recording') as HTMLButtonElement;
-    const status = h('div', { class: 'hint' });
-    let joined = false, listening = false, recording = false;
-    const sync = () => {
-      joinBtn.textContent = joined ? 'Leave channel' : 'Join channel';
-      joinBtn.className = joined ? 'danger' : '';
-      listenBtn.disabled = recBtn.disabled = micBtn.disabled = !joined;
-      micBtn.className = mic ? 'on' : 'ghost';
-      micBtn.textContent = `🎤 Speak through bot: ${mic ? 'on' : 'off'}`;
-      listenBtn.className = listening ? 'on' : 'ghost';
-      listenBtn.textContent = `🎧 Listen through bot: ${listening ? 'on' : 'off'}`;
-      recBtn.className = recording ? 'danger' : 'ghost';
-      recBtn.textContent = recording ? '⏹ Stop recording' : '⏺ Start meeting recording';
-    };
-    joinBtn.onclick = () => guard(async () => {
-      if (joined) { await api.call('discord.leaveVoice'); } else {
-        joinBtn.disabled = true;
-        try { await api.call('discord.joinVoice', { channelId }); } finally { joinBtn.disabled = false; }
-      }
-    });
-    listenBtn.onclick = () => guard(() => api.call('discord.setListen', { on: !listening }));
-    recBtn.onclick = () => guard(async () => {
-      if (recording) await api.call('recorder.stop'); else await api.call('recorder.start', { channel: name });
-    });
-    on('voice.state', s => {
-      joined = s.channelId === channelId; listening = joined && s.listening;
-      if (!joined && mic) void stopMic();
-      members.replaceChildren(...(joined ? s.members : []).map((m: any) => h('span', {}, m.name)));
-      sync();
-    });
-    on('recording.state', s => {
-      recording = s.recording; sync();
-      status.textContent = s.recording ? `Recording to ${s.dir}` : '';
-    });
-    on('recording.finished', r => { status.textContent = `Saved: ${r.dir}`; toast('Recording saved – follow progress in the Recordings tab'); });
-    on('pipeline', p => { if (p.stage !== 'record') status.textContent = `${p.stage}: ${p.state}${p.detail ? ' – ' + p.detail : ''}`; });
-    on('transcript.ready', () => toast('Transcript ready'));
-    on('report.ready', () => toast('Report ready'));
-    el.replaceChildren(h('h3', {}, '🔊 ' + name), h('div', { class: 'row' }, joinBtn, listenBtn, micBtn, recBtn), members, status,
-      h('div', { class: 'hint' }, 'The bot joins muted. Hearing and recording are off until you enable them. Tell participants they are being recorded.'));
-    sync();
+    renderDock();
+    if (currentText && chIndex[currentText]) select(currentText);
+    else if (V.channelId && chIndex[V.channelId]) select(V.channelId);
   }
 
   /* ---------------- recordings & pipeline ---------------- */
@@ -501,5 +715,31 @@
     into.replaceChildren(page);
   }
 
-  showLogin();
+  /* ---------------- demo mode (open index.html#demo): fake data for UI work and screenshots ---------------- */
+  function demo() {
+    const now = Date.now();
+    const maps = { users: { '111': 'Alice', '222': 'Bob' }, channels: { '9002': { name: 'announcements', voice: false }, '9001': { name: 'Standup room', voice: true } }, roles: { '9003': { name: 'Team', color: '#5eead4' } } };
+    const av = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#7c8cff"/></svg>');
+    const mk = (i: number, who: string, id: string, content: string, ago: number): Msg => ({
+      id: 'm' + i, channelId: '9000', authorId: id, author: who, color: id === '111' ? '#f9a8d4' : '', bot: id === 'bot', avatar: av,
+      content, attachments: [], embeds: [], at: now - ago * 60000, edited: false, ...maps });
+    const msgs = [
+      mk(1, 'Alice', '111', 'Morning! Notes from yesterday are in <#9002>. <@222> can you check **item 3**? Details: https://example.com/spec.', 190),
+      mk(2, 'Alice', '111', 'Also pinging <@&9003> - standup in <#9001> <t:' + Math.floor(now / 1000 + 600) + ':R>.', 189),
+      mk(3, 'Bob', '222', 'On it. Use `npm run dev` then:\n```\nnpm test\n```', 120),
+      mk(4, 'BotLens', 'bot', 'Recording saved. ~~old~~ *new* __underlined__', 5),
+    ];
+    const fake: Record<string, unknown> = {
+      'discord.guilds': [{ id: 'g1', name: 'Demo server', icon: null, channels: [
+        { id: '9000', name: 'general', parent: 'Text', type: 'text' }, { id: '9002', name: 'announcements', parent: 'Text', type: 'text' },
+        { id: '9001', name: 'Standup room', parent: 'Voice', type: 'voice' }] }],
+      'discord.messages': msgs,
+      'discord.channelMembers': [{ id: '111', name: 'Alice', bot: false, avatar: av }, { id: '222', name: 'Bob', bot: false, avatar: av }],
+      'plugins.list': [], 'connections.list': [], 'settings.overview': { connections: [], plugins: [], dataDir: '', outputDir: '' },
+      'recorder.list': [],
+    };
+    api = { call: async (n: string) => fake[n] ?? true, onEvent: () => {} };
+    showApp({ id: 'bot', username: 'BotLens', avatar: av, messageContent: true });
+  }
+  if (location.hash === '#demo') demo(); else showLogin();
 })();
