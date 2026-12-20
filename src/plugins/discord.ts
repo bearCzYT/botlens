@@ -1,9 +1,12 @@
 import {
-  Client, GatewayIntentBits, ChannelType, Events, type Guild, type Message, type VoiceBasedChannel,
+  Client, GatewayIntentBits, ChannelType, Events, ActivityType, type Guild, type Message, type VoiceBasedChannel,
+  type PresenceStatusData,
 } from 'discord.js';
 import {
-  joinVoiceChannel, entersState, VoiceConnectionStatus, EndBehaviorType, type VoiceConnection,
+  joinVoiceChannel, entersState, VoiceConnectionStatus, EndBehaviorType, createAudioPlayer, createAudioResource,
+  StreamType, NoSubscriberBehavior, type VoiceConnection, type AudioPlayer,
 } from '@discordjs/voice';
+import { PassThrough } from 'stream';
 import OpusScript from 'opusscript';
 import type { Plugin, PluginContext } from '../core/types';
 
@@ -25,6 +28,8 @@ let conn: VoiceConnection | undefined;
 let voiceChannel: VoiceBasedChannel | undefined;
 let listen = false;
 let messageContent = true;
+let player: AudioPlayer | undefined;
+let pcmIn: PassThrough | undefined;
 const active = new Set<string>();
 
 function msgView(m: Message) {
@@ -79,7 +84,16 @@ export const discordPlugin: Plugin = {
   activate(ctx: PluginContext) {
     const { bus, log } = ctx;
 
+    const stopSpeak = () => {
+      const was = !!pcmIn;
+      pcmIn?.end(); pcmIn = undefined;
+      player?.stop(true); player = undefined;
+      if (conn && was) { try { conn.rejoin({ ...conn.joinConfig, selfMute: true }); } catch { /* ignore */ } }
+      if (was) bus.emit('voice.speak', { on: false });
+    };
+
     const leave = () => {
+      stopSpeak();
       active.clear();
       conn?.destroy();
       conn = undefined; voiceChannel = undefined; listen = false;
@@ -168,6 +182,60 @@ export const discordPlugin: Plugin = {
     ctx.rpc('setListen', (a: { on: boolean }) => {
       listen = !!a.on;
       bus.emit('voice.state', { channelId: voiceChannel?.id ?? null, members: members(voiceChannel), listening: listen });
+    });
+
+    // --- Speak through the bot -------------------------------------------------
+    // The UI streams microphone audio (48 kHz, stereo, s16le) in chunks. We feed
+    // it into a raw PCM stream that the voice player encodes to Opus. The bot is
+    // self-unmuted only while speaking.
+    ctx.rpc('speakStart', async () => {
+      if (!conn || !voiceChannel) throw new Error('Join a voice channel first');
+      stopSpeak();
+      pcmIn = new PassThrough();
+      player = createAudioPlayer({ behaviors: { noSubscriber: NoSubscriberBehavior.Play } });
+      player.play(createAudioResource(pcmIn, { inputType: StreamType.Raw }));
+      conn.subscribe(player);
+      conn.rejoin({ ...conn.joinConfig, selfMute: false });
+      bus.emit('voice.speak', { on: true });
+    });
+    ctx.rpc('speakChunk', (a: Uint8Array) => { pcmIn?.write(Buffer.from(a)); });
+    ctx.rpc('speakStop', () => stopSpeak());
+
+    // --- Bot profile & presence -----------------------------------------------
+    ctx.rpc('setPresence', (a: { status: PresenceStatusData; type: string; text: string; url?: string }) => {
+      if (!client?.user) throw new Error('Not connected');
+      const types: Record<string, ActivityType> = {
+        playing: ActivityType.Playing, listening: ActivityType.Listening, watching: ActivityType.Watching,
+        competing: ActivityType.Competing, streaming: ActivityType.Streaming, custom: ActivityType.Custom,
+      };
+      const activities = !a.text || a.type === 'none' ? [] : a.type === 'custom'
+        ? [{ name: 'Custom Status', type: ActivityType.Custom, state: a.text }]
+        : [{ name: a.text, type: types[a.type] ?? ActivityType.Playing, ...(a.type === 'streaming' && a.url ? { url: a.url } : {}) }];
+      client.user.setPresence({ status: a.status || 'online', activities });
+    });
+
+    ctx.rpc('getProfile', async () => {
+      if (!client?.user) throw new Error('Not connected');
+      const app = await client.application!.fetch();
+      const u = await client.user.fetch(true);
+      return {
+        username: u.username, avatar: u.displayAvatarURL({ size: 128 }), banner: u.bannerURL({ size: 512 }) ?? '',
+        description: app.description ?? '',
+      };
+    });
+
+    /** Each field is applied independently so one rate-limit does not block the rest. */
+    ctx.rpc('setProfile', async (a: { username?: string; avatar?: string | null; banner?: string | null; description?: string }) => {
+      if (!client?.user) throw new Error('Not connected');
+      const results: Record<string, string> = {};
+      const attempt = async (key: string, f: () => Promise<unknown>) => {
+        try { await f(); results[key] = 'ok'; } catch (e) { results[key] = String((e as Error).message ?? e); }
+      };
+      if (a.username) await attempt('username', () => client!.user!.setUsername(a.username!));
+      if (a.avatar !== undefined) await attempt('avatar', () => client!.user!.setAvatar(a.avatar ?? null));
+      if (a.banner !== undefined) await attempt('banner', () => client!.user!.setBanner(a.banner ?? null));
+      if (a.description !== undefined) await attempt('description', async () => { await client!.application!.edit({ description: a.description }); });
+      return results;
     });
 
     ctx.rpc('voiceMemberName', async (a: { userId: string }) => {

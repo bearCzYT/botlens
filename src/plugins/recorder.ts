@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Plugin, PluginContext } from '../core/types';
 import { currentVoiceName } from './discord';
+import { wavHeader as mk } from '../core/audio';
+const wavHeader = (n: number) => mk(n, 48000, 2);
 
 const RATE = 48000, CH = 2, BYTES = 2;
 const BPS = RATE * CH * BYTES; // bytes per second
@@ -9,14 +11,6 @@ const BPS = RATE * CH * BYTES; // bytes per second
 interface Track { name: string; file: string; fd: number; bytes: number }
 interface Session { dir: string; start: number; tracks: Map<string, Track>; channel: string }
 
-export function wavHeader(dataBytes: number): Buffer {
-  const h = Buffer.alloc(44);
-  h.write('RIFF', 0); h.writeUInt32LE(36 + dataBytes, 4); h.write('WAVE', 8);
-  h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(CH, 22);
-  h.writeUInt32LE(RATE, 24); h.writeUInt32LE(BPS, 28); h.writeUInt16LE(CH * BYTES, 32); h.writeUInt16LE(16, 34);
-  h.write('data', 36); h.writeUInt32LE(dataBytes, 40);
-  return h;
-}
 
 const safe = (s: string) => s.replace(/[^\w.-]+/g, '_').slice(0, 40) || 'user';
 

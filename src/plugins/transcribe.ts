@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { toWhisperWav } from '../core/audio';
 import type { Plugin, PluginContext } from '../core/types';
 
 interface Seg { start: number; end: number; text: string; speaker: string }
@@ -30,7 +31,7 @@ export const transcribePlugin: Plugin = {
       for (const t of rec.tracks) {
         ctx.bus.emit('transcript.progress', { done: i++, total: rec.tracks.length, name: t.name });
         const form = new FormData();
-        form.append('file', new Blob([fs.readFileSync(t.file)], { type: 'audio/wav' }), path.basename(t.file));
+        form.append('file', new Blob([new Uint8Array(toWhisperWav(fs.readFileSync(t.file)))], { type: 'audio/wav' }), path.basename(t.file));
         form.append('model', c.config.model || 'whisper-1');
         form.append('response_format', 'verbose_json');
         if (c.config.language) form.append('language', c.config.language);
