@@ -78,7 +78,7 @@
   }
 
   /* ---------------- app shell ---------------- */
-  let page: 'servers' | 'profile' | 'plugins' | 'settings' = 'servers';
+  let page: 'servers' | 'recordings' | 'profile' | 'plugins' | 'settings' = 'servers';
   function showApp(bot: { username: string; avatar: string; messageContent: boolean }) {
     const content = h('div', { class: 'body' });
     const navBtns: Record<string, HTMLElement> = {};
@@ -86,12 +86,13 @@
       page = p;
       for (const [k, b] of Object.entries(navBtns)) b.className = k === p ? 'active' : '';
       if (p === 'servers') serversPage(content, bot.messageContent);
+      if (p === 'recordings') recordingsPage(content);
       if (p === 'profile') profilePage(content);
       if (p === 'plugins') pluginsPage(content);
       if (p === 'settings') settingsPage(content);
     };
     const nav = h('nav');
-    for (const [k, label] of [['servers', 'Servers'], ['profile', 'Bot profile'], ['plugins', 'Plugins & add-ons'], ['settings', 'Settings']] as const) {
+    for (const [k, label] of [['servers', 'Servers'], ['recordings', 'Recordings'], ['profile', 'Bot profile'], ['plugins', 'Plugins & add-ons'], ['settings', 'Settings']] as const) {
       navBtns[k] = h('button', { onclick: () => go(k) }, label); nav.append(navBtns[k]);
     }
     const disconnect = h('button', { class: 'ghost', onclick: async () => { await api.call('discord.disconnect'); showLogin(); } }, 'Disconnect');
@@ -280,12 +281,67 @@
       recording = s.recording; sync();
       status.textContent = s.recording ? `Recording to ${s.dir}` : '';
     });
-    on('recording.finished', r => { status.textContent = `Saved: ${r.dir}`; toast('Recording saved'); });
+    on('recording.finished', r => { status.textContent = `Saved: ${r.dir}`; toast('Recording saved – follow progress in the Recordings tab'); });
+    on('pipeline', p => { if (p.stage !== 'record') status.textContent = `${p.stage}: ${p.state}${p.detail ? ' – ' + p.detail : ''}`; });
     on('transcript.ready', () => toast('Transcript ready'));
     on('report.ready', () => toast('Report ready'));
     el.replaceChildren(h('h3', {}, '🔊 ' + name), h('div', { class: 'row' }, joinBtn, listenBtn, micBtn, recBtn), members, status,
       h('div', { class: 'hint' }, 'The bot joins muted. Hearing and recording are off until you enable them. Tell participants they are being recorded.'));
     sync();
+  }
+
+  /* ---------------- recordings & pipeline ---------------- */
+  type Stage = { state: string; pct: number; detail: string };
+  const pipeState: Record<string, Record<string, Stage>> = {};
+  let refreshRecordings: (() => void) | undefined;
+  on('pipeline', p => {
+    (pipeState[p.dir] ??= {})[p.stage] = { state: p.state, pct: p.pct, detail: p.detail };
+    if (p.state === 'error') toast(`${p.stage}: ${p.detail}`, true);
+    refreshRecordings?.();
+  });
+
+  async function recordingsPage(into: HTMLElement) {
+    const page = h('div', { class: 'page' }, h('h2', {}, 'Recordings'));
+    into.replaceChildren(page);
+    const list = h('div');
+    page.append(h('div', { class: 'hint' }, 'Pipeline: record → transcribe → report → (optional) post to Discord. Choose connections and the report destination under Plugins & add-ons.'), list);
+    const stageEl = (label: string, st?: Stage, fileDone?: boolean) => {
+      const state = st?.state ?? (fileDone ? 'done' : 'idle');
+      const icon = ({ done: '✅', running: '⏳', error: '❌', skipped: '⏭', idle: '⚪' } as Record<string, string>)[state];
+      const bar = state === 'running' ? h('div', { style: 'height:6px;background:#1e1f22;border-radius:3px;margin-top:4px' },
+        h('div', { style: `height:100%;width:${Math.max(5, st!.pct)}%;background:var(--accent);border-radius:3px` })) : null;
+      return h('div', { style: 'flex:1;min-width:150px' }, h('div', {}, `${icon} ${label}`),
+        h('div', { class: state === 'error' ? 'err' : 'hint', style: 'margin:0' }, st?.detail || (state === 'idle' ? 'not run' : '')), bar);
+    };
+    const render = async () => {
+      const recs: any[] = await guard(() => api.call('recorder.list')) ?? [];
+      if (!recs.length) { list.replaceChildren(h('div', { class: 'mute' }, 'No recordings yet. Join a voice channel and start a meeting recording.')); return; }
+      list.replaceChildren(...recs.map(r => {
+        const ps = pipeState[r.dir] ?? {};
+        const mins = Math.max(1, Math.round(r.durationMs / 60000));
+        const view = (file: string) => async () => {
+          const txt = await guard(() => api.call('recorder.read', { dir: r.dir, file }));
+          if (txt !== undefined) { out.textContent = txt as string; out.style.display = ''; }
+        };
+        const out = h('pre', { style: 'display:none;white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:6px;max-height:320px;overflow:auto' });
+        return h('div', { class: 'panel' },
+          h('h3', {}, `🔊 ${r.channel || 'Recording'} `, h('span', { class: 'tag' }, new Date(r.startedAt).toLocaleString() + ' · ' + mins + ' min')),
+          h('div', { class: 'mute' }, 'Speakers: ' + (r.speakers.join(', ') || '—')),
+          h('div', { class: 'row', style: 'margin:10px 0;align-items:flex-start;gap:14px' },
+            stageEl('Recorded', ps.record, true), stageEl('Transcript', ps.transcribe, r.hasTranscript),
+            stageEl('Report', ps.report, r.hasReport), ps.deliver ? stageEl('Posted', ps.deliver) : null),
+          h('div', { class: 'row' },
+            h('button', { class: 'ghost', onclick: () => guard(() => api.call('transcribe.run', { dir: r.dir })) }, r.hasTranscript ? 'Re-transcribe' : 'Transcribe'),
+            h('button', { class: 'ghost', disabled: !r.hasTranscript, onclick: () => guard(() => api.call('report.run', { dir: r.dir })) }, r.hasReport ? 'Regenerate report' : 'Generate report'),
+            h('button', { class: 'ghost', disabled: !r.hasTranscript, onclick: view('transcript.md') }, 'View transcript'),
+            h('button', { class: 'ghost', disabled: !r.hasReport, onclick: view('report.md') }, 'View report'),
+            h('button', { class: 'ghost', onclick: () => api.call('shell.open', { path: r.dir }) }, 'Open folder'),
+            h('button', { class: 'danger', onclick: async () => { if (confirm('Delete this recording and its transcript/report?')) { await api.call('recorder.delete', { dir: r.dir }); render(); } } }, 'Delete')),
+          out);
+      }));
+    };
+    refreshRecordings = () => { if (page.isConnected) void render(); else refreshRecordings = undefined; };
+    await render();
   }
 
   /* ---------------- plugins page ---------------- */
@@ -296,7 +352,7 @@
   async function pushConfig() {
     for (const id of ['transcribe', 'report']) {
       const cid = LS.get(id + '.conn');
-      if (cid) await api.call(id + '.configure', { connectionId: cid, auto: LS.get(id + '.auto') !== '0' }).catch(() => {});
+      if (cid) await api.call(id + '.configure', { connectionId: cid, auto: LS.get(id + '.auto') !== '0', postChannelId: id === 'report' ? LS.get('report.post') : undefined }).catch(() => {});
     }
   }
   const KIND: Record<string, string> = { transcribe: 'stt', report: 'llm' };
@@ -310,7 +366,7 @@
         p.error ? h('span', { class: 'err' }, ' ' + p.error) : null), h('div', { class: 'mute' }, p.description ?? ''));
       if (!p.builtin) {
         const t = h('input', { type: 'checkbox', checked: p.enabled }) as HTMLInputElement;
-        t.onchange = async () => { await guard(() => api.call('plugins.setEnabled', { id: p.id, on: t.checked })); pluginsPage(into); };
+        t.onchange = async () => { await guard(() => api.call('plugins.setEnabled', { id: p.id, on: t.checked })); await pushConfig(); pluginsPage(into); };
         box.append(h('label', { class: 'check' }, t, 'Enabled'));
         if (p.enabled && KIND[p.id]) box.append(await connPicker(p.id, KIND[p.id], () => pluginsPage(into)));
         if (p.enabled && p.id === 'whisper-local') box.append(await whisperPanel(() => pluginsPage(into)));
@@ -331,8 +387,20 @@
     sel.onchange = auto.onchange = apply;
     const run = h('button', { class: 'ghost', onclick: () => toast('Runs automatically after recording; for older recordings open the folder.') }, '?');
     void run;
+    let dest: HTMLElement | null = null;
+    if (pluginId === 'report') {
+      const guilds: any[] = await api.call('discord.guilds').catch(() => []);
+      const ds = h('select') as HTMLSelectElement;
+      ds.append(h('option', { value: '' }, 'Save to the recording folder only'));
+      for (const g of guilds) for (const c of g.channels.filter((x: any) => x.type === 'text'))
+        ds.append(h('option', { value: c.id }, `Also post to Discord: ${g.name} / #${c.name}`));
+      ds.value = LS.get('report.post');
+      ds.onchange = async () => { LS.set('report.post', ds.value); await pushConfig(); toast('Report destination saved'); };
+      dest = h('div', {}, h('label', {}, 'Where should the report go?'), ds,
+        h('div', { class: 'hint' }, 'The report is always saved as report.md in the recording folder (Recordings tab). Posting needs Send Messages + Attach Files in that channel.'));
+    }
     return h('div', {}, h('label', {}, kind === 'stt' ? 'Transcription connection' : 'LLM connection'), sel,
-      h('label', { class: 'check' }, auto, 'Run automatically after a recording'),
+      h('label', { class: 'check' }, auto, 'Run automatically after a recording'), dest,
       newConnForm(kind, refresh, kind === 'llm' ? await api.call('vendors.list') : []));
   }
 

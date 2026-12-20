@@ -26,6 +26,7 @@ export const reportPlugin: Plugin = {
   activate(ctx: PluginContext) {
     let connectionId = '';
     let auto = true;
+    let postChannelId = '';
 
     async function complete(text: string): Promise<string> {
       const c = ctx.connections.get(connectionId);
@@ -68,18 +69,33 @@ export const reportPlugin: Plugin = {
       } catch { return ''; }
     }
 
+    const pipe = (dir: string, state: string, pct: number, detail = '') =>
+      ctx.bus.emit('pipeline', { dir, stage: 'report', state, pct, detail });
+
     async function make(dir: string, text: string) {
-      const out = await complete(header(dir) + text);
-      const file = path.join(dir, 'report.md');
-      fs.writeFileSync(file, out, 'utf8');
-      ctx.bus.emit('report.ready', { dir, file });
-      return file;
+      pipe(dir, 'running', 30, 'Waiting for the LLM');
+      try {
+        const out = await complete(header(dir) + text);
+        const file = path.join(dir, 'report.md');
+        fs.writeFileSync(file, out, 'utf8');
+        pipe(dir, 'done', 100, 'report.md');
+        ctx.bus.emit('report.ready', { dir, file });
+        if (postChannelId) ctx.bus.emit('report.deliver', { channelId: postChannelId, dir, file, text: out });
+        return file;
+      } catch (e) {
+        pipe(dir, 'error', 0, String((e as Error).message ?? e));
+        throw e;
+      }
     }
 
-    ctx.rpc('configure', (a: { connectionId: string; auto: boolean }) => { connectionId = a.connectionId; auto = a.auto; });
+    ctx.rpc('configure', (a: { connectionId: string; auto: boolean; postChannelId?: string }) => {
+      connectionId = a.connectionId; auto = a.auto; postChannelId = a.postChannelId ?? '';
+    });
     ctx.rpc('run', (a: { dir: string }) => make(a.dir, fs.readFileSync(path.join(a.dir, 'transcript.md'), 'utf8')));
     ctx.bus.on('transcript.ready', (t: { dir: string; text: string }) => {
-      if (auto && connectionId) make(t.dir, t.text).catch(e => ctx.bus.emit('plugin.error', { plugin: 'report', message: String(e.message ?? e) }));
+      if (!auto) return pipe(t.dir, 'skipped', 0, 'Automatic report is off');
+      if (!connectionId) return pipe(t.dir, 'skipped', 0, 'No LLM connection selected (Plugins & add-ons)');
+      make(t.dir, t.text).catch(() => { /* reported through pipeline event */ });
     });
   },
 };

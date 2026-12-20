@@ -66,6 +66,7 @@ export const recorderPlugin: Plugin = {
       const meta = { channel: cur.channel, startedAt: cur.start, durationMs, tracks };
       fs.writeFileSync(path.join(cur.dir, 'meeting.json'), JSON.stringify(meta, null, 2));
       ctx.bus.emit('recording.state', { recording: false });
+      ctx.bus.emit('pipeline', { dir: cur.dir, stage: 'record', state: 'done', pct: 100, detail: `${tracks.length} speaker(s)` });
       ctx.bus.emit('recording.finished', { dir: cur.dir, ...meta });
       return meta;
     };
@@ -81,6 +82,29 @@ export const recorderPlugin: Plugin = {
       return { dir };
     });
     ctx.rpc('stop', () => stop() ?? null);
+    // --- browsing finished recordings (restricted to the recordings folder) ---
+    const root = path.join(ctx.outputDir, 'recordings');
+    const inside = (dir: string) => {
+      const p = path.resolve(dir);
+      if (!p.startsWith(path.resolve(root) + path.sep)) throw new Error('Path not allowed');
+      return p;
+    };
+    ctx.rpc('list', () => {
+      if (!fs.existsSync(root)) return [];
+      return fs.readdirSync(root).sort().reverse().flatMap(name => {
+        const dir = path.join(root, name);
+        try {
+          const m = JSON.parse(fs.readFileSync(path.join(dir, 'meeting.json'), 'utf8'));
+          return [{ dir, channel: m.channel, startedAt: m.startedAt, durationMs: m.durationMs, speakers: m.tracks.map((t: any) => t.name),
+            hasTranscript: fs.existsSync(path.join(dir, 'transcript.md')), hasReport: fs.existsSync(path.join(dir, 'report.md')) }];
+        } catch { return []; }
+      });
+    });
+    ctx.rpc('read', (a: { dir: string; file: 'transcript.md' | 'report.md' }) => {
+      if (a.file !== 'transcript.md' && a.file !== 'report.md') throw new Error('Not allowed');
+      return fs.readFileSync(path.join(inside(a.dir), a.file), 'utf8');
+    });
+    ctx.rpc('delete', (a: { dir: string }) => { fs.rmSync(inside(a.dir), { recursive: true, force: true }); return true; });
     ctx.rpc('state', () => ({ recording: !!s, startedAt: s?.start, dir: s?.dir }));
     ctx.bus.on('voice.state', (v: { channelId: string | null }) => { if (!v.channelId) stop(); });
   },

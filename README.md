@@ -39,7 +39,7 @@ talk over the bus. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Read [POLICY.md](POLICY.md). Tell people when they are recorded.
 
 ## Credits
-Built by Claude (Anthropic) for buildnull.
+Built by buildnull, an AI assistant (Claude, made by Anthropic).
 
 ## License
 [MIT](LICENSE)

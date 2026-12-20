@@ -1,5 +1,5 @@
 import {
-  Client, GatewayIntentBits, ChannelType, Events, ActivityType, type Guild, type Message, type VoiceBasedChannel,
+  Client, GatewayIntentBits, ChannelType, Events, ActivityType, AttachmentBuilder, type Guild, type Message, type VoiceBasedChannel,
   type PresenceStatusData,
 } from 'discord.js';
 import {
@@ -83,6 +83,19 @@ export const discordPlugin: Plugin = {
 
   activate(ctx: PluginContext) {
     const { bus, log } = ctx;
+
+    // Deliver finished reports to a text channel (report.md attached, preview inline).
+    bus.on('report.deliver', async (r: { channelId: string; file: string; text: string }) => {
+      try {
+        const ch = await client?.channels.fetch(r.channelId);
+        if (!ch || !ch.isTextBased() || !('send' in ch)) throw new Error('Report channel is not available');
+        const preview = r.text.length > 1500 ? r.text.slice(0, 1500) + '\n…' : r.text;
+        await ch.send({ content: preview, files: [new AttachmentBuilder(r.file, { name: 'report.md' })] });
+        bus.emit('pipeline', { dir: r.file.replace(/[\\/][^\\/]+$/, ''), stage: 'deliver', state: 'done', pct: 100, detail: 'Posted to Discord' });
+      } catch (e) {
+        bus.emit('pipeline', { dir: r.file.replace(/[\\/][^\\/]+$/, ''), stage: 'deliver', state: 'error', pct: 0, detail: String((e as Error).message ?? e) });
+      }
+    });
 
     const stopSpeak = () => {
       const was = !!pcmIn;
