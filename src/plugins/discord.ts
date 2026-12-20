@@ -28,20 +28,46 @@ let conn: VoiceConnection | undefined;
 let voiceChannel: VoiceBasedChannel | undefined;
 let listen = false;
 let messageContent = true;
+let recording = false;
 let player: AudioPlayer | undefined;
 let pcmIn: PassThrough | undefined;
 const active = new Set<string>();
 
-function msgView(m: Message) {
+/**
+ * Serializable message for the UI. Mentions (<@id>, <#id>, <@&id>) are resolved
+ * here so the renderer can show names; unknown users are fetched on demand.
+ */
+async function msgView(m: Message) {
+  const users: Record<string, string> = {};
+  for (const x of m.content.matchAll(/<@!?(\d+)>/g)) {
+    const id = x[1];
+    if (users[id]) continue;
+    const u = m.mentions.users.get(id) ?? client?.users.cache.get(id) ?? await client?.users.fetch(id).catch(() => undefined);
+    users[id] = m.guild?.members.cache.get(id)?.displayName ?? u?.globalName ?? u?.username ?? 'unknown-user';
+  }
+  const channels: Record<string, { name: string; voice: boolean }> = {};
+  for (const x of m.content.matchAll(/<#(\d+)>/g)) {
+    const c = client?.channels.cache.get(x[1]);
+    channels[x[1]] = { name: c && 'name' in c && c.name ? c.name : 'unknown-channel', voice: !!c?.isVoiceBased() };
+  }
+  const roles: Record<string, { name: string; color: string }> = {};
+  for (const x of m.content.matchAll(/<@&(\d+)>/g)) {
+    const r = m.guild?.roles.cache.get(x[1]);
+    roles[x[1]] = { name: r?.name ?? 'unknown-role', color: r && r.color ? r.hexColor : '' };
+  }
   return {
-    id: m.id, channelId: m.channelId, author: m.author.username, bot: m.author.bot,
-    avatar: m.author.displayAvatarURL({ size: 32 }), content: m.content,
-    attachments: m.attachments.map(a => a.name), at: m.createdTimestamp,
+    id: m.id, channelId: m.channelId, authorId: m.author.id,
+    author: m.member?.displayName ?? m.author.globalName ?? m.author.username,
+    color: m.member && m.member.displayColor ? m.member.displayHexColor : '',
+    bot: m.author.bot, avatar: m.author.displayAvatarURL({ size: 64 }), content: m.content,
+    attachments: m.attachments.map(a => ({ name: a.name, url: a.url, type: a.contentType ?? '', size: a.size })),
+    embeds: m.embeds.slice(0, 3).map(e => ({ title: e.title ?? '', description: e.description ?? '', url: e.url ?? '', color: e.hexColor ?? '', image: e.image?.url ?? e.thumbnail?.url ?? '' })),
+    users, channels, roles, at: m.createdTimestamp, edited: !!m.editedTimestamp,
   };
 }
 
 function members(ch?: VoiceBasedChannel) {
-  return ch ? ch.members.map(m => ({ id: m.id, name: m.displayName, bot: m.user.bot })) : [];
+  return ch ? ch.members.map(m => ({ id: m.id, name: m.displayName, bot: m.user.bot, avatar: m.displayAvatarURL({ size: 64 }) })) : [];
 }
 
 function channelsOf(g: Guild) {
@@ -83,6 +109,7 @@ export const discordPlugin: Plugin = {
 
   activate(ctx: PluginContext) {
     const { bus, log } = ctx;
+    bus.on('recording.state', (s: { recording: boolean }) => { recording = s.recording; });
 
     // Deliver finished reports to a text channel (report.md attached, preview inline).
     bus.on('report.deliver', async (r: { channelId: string; file: string; text: string }) => {
@@ -119,7 +146,7 @@ export const discordPlugin: Plugin = {
       if (client) { leave(); await client.destroy(); client = undefined; }
       const c = await login(token.trim());
       client = c;
-      c.on(Events.MessageCreate, m => bus.emit('discord.message', msgView(m)));
+      c.on(Events.MessageCreate, async m => bus.emit('discord.message', await msgView(m)));
       c.on(Events.VoiceStateUpdate, () => {
         if (voiceChannel) bus.emit('voice.state', { channelId: voiceChannel.id, members: members(voiceChannel), listening: listen });
       });
@@ -148,7 +175,17 @@ export const discordPlugin: Plugin = {
       const ch = await client?.channels.fetch(a.channelId);
       if (!ch || !ch.isTextBased()) return [];
       const list = await ch.messages.fetch({ limit: 50 });
-      return [...list.values()].reverse().map(msgView);
+      return Promise.all([...list.values()].reverse().map(msgView));
+    });
+
+    ctx.rpc('sendMessage', async (a: { channelId: string; content: string }) => {
+      const text = (a.content ?? '').trim();
+      if (!text) throw new Error('Message is empty');
+      if (text.length > 2000) throw new Error('Discord limits messages to 2000 characters');
+      const ch = await client?.channels.fetch(a.channelId);
+      if (!ch || !ch.isTextBased() || !('send' in ch)) throw new Error('Cannot send to this channel');
+      // @everyone/@here are deliberately not allowed to ping from here.
+      await ch.send({ content: text, allowedMentions: { parse: ['users', 'roles'] } });
     });
 
     ctx.rpc('joinVoice', async (a: { channelId: string }) => {
@@ -170,7 +207,11 @@ export const discordPlugin: Plugin = {
         throw new Error('Could not join voice channel (check permissions)');
       }
       const receiver = conn.receiver;
+      receiver.speaking.on('end', userId => bus.emit('voice.speaking', { userId, on: false }));
       receiver.speaking.on('start', userId => {
+        bus.emit('voice.speaking', { userId, on: true });
+        // Decoding costs CPU: only do it while someone listens or a recording runs.
+        if (!(listen || recording)) return;
         if (active.has(userId) || !conn) return;
         active.add(userId);
         const dec = new OpusScript(48000, 2, OpusScript.Application.AUDIO);
@@ -188,6 +229,11 @@ export const discordPlugin: Plugin = {
       const st = { channelId: ch.id, name: ch.name, members: members(ch), listening: listen };
       bus.emit('voice.state', st);
       return st;
+    });
+
+    ctx.rpc('channelMembers', async (a: { channelId: string }) => {
+      const ch = await client?.channels.fetch(a.channelId);
+      return ch && ch.isVoiceBased() ? members(ch) : [];
     });
 
     ctx.rpc('leaveVoice', () => { leave(); });

@@ -43,6 +43,11 @@ async function core(name: string, a: any): Promise<unknown> {
     case 'settings.wipe':
       store.clear();
       return true;
+    case 'shell.openExternal': {
+      const u = new URL(String(a.url));
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('Only http(s) links can be opened');
+      return shell.openExternal(u.toString());
+    }
     case 'shell.open': {
       const target = path.resolve(String(a.path));
       if (!target.startsWith(path.resolve(outputDir)) && target !== path.resolve(dataDir)) throw new Error('Path not allowed');
