@@ -2,31 +2,45 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Plugin, PluginContext } from '../core/types';
 import { currentVoiceName } from './discord';
-import { wavHeader as mk } from '../core/audio';
-const wavHeader = (n: number) => mk(n, 48000, 2);
+import { wavHeader, repairWav } from '../core/audio';
+import { searchRecordings } from '../core/search';
 
 const RATE = 48000, CH = 2, BYTES = 2;
 const BPS = RATE * CH * BYTES; // bytes per second
 
-interface Track { name: string; file: string; fd: number; bytes: number }
-interface Session { dir: string; start: number; tracks: Map<string, Track>; channel: string }
-
+interface Track { userId: string; name: string; file: string; fd: number; bytes: number }
+interface Session { dir: string; start: number; tracks: Map<string, Track>; channel: string; timer: NodeJS.Timeout }
 
 const safe = (s: string) => s.replace(/[^\w.-]+/g, '_').slice(0, 40) || 'user';
+const SAFE_FILE = /^[\w.-]+\.(md|txt|json)$/;
 
 /**
- * Records one WAV per speaker. Silence between utterances is padded so all
- * tracks share the same timeline (start of recording = 0). Emits
- * `recording.finished { dir, tracks:[{userId,name,file}], durationMs, channel }`.
+ * Records one WAV per speaker. Silence between utterances is padded so all tracks share one
+ * timeline (start of recording = 0).
+ *
+ * Crash safety: `meeting.json` is written when recording starts (`finished:false`) and WAV
+ * headers are refreshed every few seconds. If the app dies, the next `list` call repairs
+ * the headers from the file sizes and marks the recording `recovered`.
  */
 export const recorderPlugin: Plugin = {
   manifest: {
-    id: 'recorder', name: 'Meeting recorder', version: '0.1.0', builtin: true,
-    description: 'Records per-speaker audio tracks of a voice channel.',
+    id: 'recorder', name: 'Meeting recorder', version: '0.2.0', builtin: true, apiVersion: 1,
+    description: 'Records per-speaker audio tracks of a voice channel and manages finished recordings.',
   },
 
   activate(ctx: PluginContext) {
     let s: Session | undefined;
+    const root = path.join(ctx.outputDir, 'recordings');
+
+    const writeMeta = (cur: Session, finished: boolean, extra: Record<string, unknown> = {}) => {
+      const meta = {
+        channel: cur.channel, startedAt: cur.start, finished,
+        durationMs: Date.now() - cur.start,
+        tracks: [...cur.tracks.values()].map(t => ({ userId: t.userId, name: t.name, file: t.file })), ...extra,
+      };
+      fs.writeFileSync(path.join(cur.dir, 'meeting.json'), JSON.stringify(meta, null, 2));
+      return meta;
+    };
 
     ctx.bus.on('voice.pcm', ({ userId, t, pcm }: { userId: string; t: number; pcm: Buffer }) => {
       if (!s) return;
@@ -36,20 +50,17 @@ export const recorderPlugin: Plugin = {
         const file = path.join(s.dir, `${safe(name)}-${userId}.wav`);
         const fd = fs.openSync(file, 'w');
         fs.writeSync(fd, wavHeader(0));
-        tr = { name, file, fd, bytes: 0 };
+        tr = { userId, name, file, fd, bytes: 0 };
         s.tracks.set(userId, tr);
+        writeMeta(s, false);
       }
-      // Align to wall clock: pad silence if this frame starts after the track end.
+      // Align to the wall clock: pad silence if this frame starts after the track end.
       const wantBytes = Math.floor(((t - s.start) / 1000) * RATE) * CH * BYTES;
       const gap = wantBytes - tr.bytes - pcm.length;
       if (gap > 0.1 * BPS) {
-        const pad = gap - (gap % (CH * BYTES));
-        const zero = Buffer.alloc(Math.min(pad, 1 << 20));
-        let left = pad;
-        while (left > 0) {
-          const n = Math.min(left, zero.length);
-          fs.writeSync(tr.fd, zero, 0, n); tr.bytes += n; left -= n;
-        }
+        let left = gap - (gap % (CH * BYTES));
+        const zero = Buffer.alloc(Math.min(left, 1 << 20));
+        while (left > 0) { const n = Math.min(left, zero.length); fs.writeSync(tr.fd, zero, 0, n); tr.bytes += n; left -= n; }
       }
       fs.writeSync(tr.fd, pcm); tr.bytes += pcm.length;
     });
@@ -57,16 +68,14 @@ export const recorderPlugin: Plugin = {
     const stop = () => {
       if (!s) return;
       const cur = s; s = undefined;
-      const durationMs = Date.now() - cur.start;
-      const tracks = [...cur.tracks.entries()].map(([userId, t]) => {
+      clearInterval(cur.timer);
+      for (const t of cur.tracks.values()) {
         fs.writeSync(t.fd, wavHeader(t.bytes), 0, 44, 0);
         fs.closeSync(t.fd);
-        return { userId, name: t.name, file: t.file };
-      });
-      const meta = { channel: cur.channel, startedAt: cur.start, durationMs, tracks };
-      fs.writeFileSync(path.join(cur.dir, 'meeting.json'), JSON.stringify(meta, null, 2));
+      }
+      const meta = writeMeta(cur, true);
       ctx.bus.emit('recording.state', { recording: false });
-      ctx.bus.emit('pipeline', { dir: cur.dir, stage: 'record', state: 'done', pct: 100, detail: `${tracks.length} speaker(s)` });
+      ctx.bus.emit('pipeline', { dir: cur.dir, stage: 'record', state: 'done', pct: 100, detail: `${meta.tracks.length} speaker(s)` });
       ctx.bus.emit('recording.finished', { dir: cur.dir, ...meta });
       return meta;
     };
@@ -74,20 +83,33 @@ export const recorderPlugin: Plugin = {
     ctx.rpc('start', (a: { channel?: string }) => {
       if (s) return { dir: s.dir };
       const start = Date.now();
-      const stamp = new Date(start).toISOString().replace(/[:.]/g, '-');
-      const dir = path.join(ctx.outputDir, 'recordings', stamp);
+      const dir = path.join(root, new Date(start).toISOString().replace(/[:.]/g, '-'));
       fs.mkdirSync(dir, { recursive: true });
-      s = { dir, start, tracks: new Map(), channel: a?.channel ?? '' };
+      const cur: Session = { dir, start, tracks: new Map(), channel: a?.channel ?? '', timer: setInterval(() => {
+        for (const t of cur.tracks.values()) { try { fs.writeSync(t.fd, wavHeader(t.bytes), 0, 44, 0); } catch { /* closed */ } }
+      }, 3000) };
+      s = cur;
+      writeMeta(cur, false);
       ctx.bus.emit('recording.state', { recording: true, startedAt: start, dir });
       return { dir };
     });
     ctx.rpc('stop', () => stop() ?? null);
+    ctx.rpc('state', () => ({ recording: !!s, startedAt: s?.start, dir: s?.dir }));
+    ctx.bus.on('voice.state', (v: { channelId: string | null }) => { if (!v.channelId) stop(); });
+
     // --- browsing finished recordings (restricted to the recordings folder) ---
-    const root = path.join(ctx.outputDir, 'recordings');
     const inside = (dir: string) => {
       const p = path.resolve(dir);
       if (!p.startsWith(path.resolve(root) + path.sep)) throw new Error('Path not allowed');
       return p;
+    };
+    /** Repairs recordings left unfinished by a crash. */
+    const recover = (dir: string, meta: any) => {
+      let longest = 0;
+      for (const t of meta.tracks ?? []) { try { longest = Math.max(longest, repairWav(t.file)); } catch { /* missing */ } }
+      meta.finished = true; meta.recovered = true;
+      meta.durationMs = Math.max(meta.durationMs ?? 0, Math.round((longest / BPS) * 1000));
+      fs.writeFileSync(path.join(dir, 'meeting.json'), JSON.stringify(meta, null, 2));
     };
     ctx.rpc('list', () => {
       if (!fs.existsSync(root)) return [];
@@ -95,17 +117,19 @@ export const recorderPlugin: Plugin = {
         const dir = path.join(root, name);
         try {
           const m = JSON.parse(fs.readFileSync(path.join(dir, 'meeting.json'), 'utf8'));
+          if (m.finished === false && dir !== s?.dir) recover(dir, m);
           return [{ dir, channel: m.channel, startedAt: m.startedAt, durationMs: m.durationMs, speakers: m.tracks.map((t: any) => t.name),
-            hasTranscript: fs.existsSync(path.join(dir, 'transcript.md')), hasReport: fs.existsSync(path.join(dir, 'report.md')) }];
+            recovered: !!m.recovered, files: fs.readdirSync(dir), live: dir === s?.dir }];
         } catch { return []; }
       });
     });
-    ctx.rpc('read', (a: { dir: string; file: 'transcript.md' | 'report.md' }) => {
-      if (a.file !== 'transcript.md' && a.file !== 'report.md') throw new Error('Not allowed');
+    ctx.rpc('read', (a: { dir: string; file: string }) => {
+      if (!SAFE_FILE.test(a.file)) throw new Error('Not allowed');
       return fs.readFileSync(path.join(inside(a.dir), a.file), 'utf8');
     });
     ctx.rpc('delete', (a: { dir: string }) => { fs.rmSync(inside(a.dir), { recursive: true, force: true }); return true; });
-    ctx.rpc('state', () => ({ recording: !!s, startedAt: s?.start, dir: s?.dir }));
-    ctx.bus.on('voice.state', (v: { channelId: string | null }) => { if (!v.channelId) stop(); });
+    ctx.rpc('search', (a: { query: string }) => searchRecordings(root, String(a.query ?? '')));
   },
+
+  deactivate() { /* an active recording is finalised by the voice.state leave handler or recovered on next start */ },
 };

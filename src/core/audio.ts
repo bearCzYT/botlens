@@ -1,6 +1,7 @@
-/** Header-less helpers for the recorder's WAV format (48 kHz, stereo, s16le). */
+import * as fs from 'fs';
 
-export function wavHeader(dataBytes: number, rate: number, channels: number): Buffer {
+/** WAV header for the recorder's format (PCM s16le). */
+export function wavHeader(dataBytes: number, rate = 48000, channels = 2): Buffer {
   const h = Buffer.alloc(44);
   h.write('RIFF', 0); h.writeUInt32LE(36 + dataBytes, 4); h.write('WAVE', 8);
   h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(channels, 22);
@@ -9,19 +10,14 @@ export function wavHeader(dataBytes: number, rate: number, channels: number): Bu
   return h;
 }
 
-/** 48 kHz stereo s16 WAV -> 16 kHz mono s16 WAV (what Whisper wants; ~1/6 the size). */
-export function toWhisperWav(wav: Buffer): Buffer {
-  const pcm = wav.subarray(44);
-  const frames = Math.floor(pcm.length / 4);
-  const outFrames = Math.floor(frames / 3);
-  const out = Buffer.alloc(outFrames * 2);
-  for (let i = 0; i < outFrames; i++) {
-    let sum = 0;
-    for (let k = 0; k < 3; k++) {
-      const o = (i * 3 + k) * 4;
-      sum += pcm.readInt16LE(o) + pcm.readInt16LE(o + 2);
-    }
-    out.writeInt16LE(Math.round(sum / 6), i * 2);
-  }
-  return Buffer.concat([wavHeader(out.length, 16000, 1), out]);
+/**
+ * Recovers a WAV whose header was never finalised (app crash): the data length is
+ * derived from the file size. Returns the number of audio bytes.
+ */
+export function repairWav(file: string): number {
+  const size = fs.statSync(file).size;
+  const dataBytes = Math.max(0, size - 44) - (Math.max(0, size - 44) % 4);
+  const fd = fs.openSync(file, 'r+');
+  try { fs.writeSync(fd, wavHeader(dataBytes), 0, 44, 0); } finally { fs.closeSync(fd); }
+  return dataBytes;
 }
