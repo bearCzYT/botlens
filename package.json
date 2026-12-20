@@ -15,7 +15,8 @@
   "build": {
     "appId": "dev.botlens.app",
     "productName": "BotLens",
-    "files": ["dist/**", "node_modules/**", "package.json"],
+    "directories": { "output": "release" },
+    "files": ["dist/**", "package.json", "!dist/**/*.test.js"],
     "win": { "target": ["portable"] },
     "asarUnpack": ["**/*.node"]
   },
