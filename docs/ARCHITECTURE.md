@@ -73,3 +73,10 @@ recordings/<timestamp>/
 An add-on is a plugin that also manages something outside the app (e.g. a local
 server). `whisper-local` downloads whisper.cpp and a model on user request,
 registers an `stt` connection and runs the server only while the app runs.
+
+## v0.3 changes
+- Core ships only `discord` and `recorder`. All other features are catalogue plugins (see [PLUGINS.md](PLUGINS.md)).
+- Plugin API v1: manifest-driven UI (settings, actions, connection kinds, recording stages, voice controls), per-plugin settings store, exporters.
+- Registry: SHA-256 verified install and verify-on-load; hand-copied plugins are untrusted until approved.
+- Renderer is split into ES modules (`src/renderer/*.ts`, `pages/*.ts`) compiled by its own tsconfig; preferences live in the main-process KV store, not `localStorage`.
+- Recorder is crash-safe: `meeting.json` is written at start, WAV headers are refreshed every 3 s and repaired on next start.

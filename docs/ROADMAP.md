@@ -77,3 +77,8 @@ mixdown export, and cloud export. See below.
 2. **0.4 Reliability:** headless mode, chunked transcription, map-reduce reports, FLAC output.
 3. **0.5 Workflow:** slash commands, templates, exports, transcript search/player.
 4. **0.6 Platform:** plugin API v1, UI framework, i18n, signed auto-updating releases.
+
+## Status (v0.3)
+Done: recording announcement, crash-safe recorder, transcript search, live captions (plugin), export templates + PDF/e-mail/webhook exporters (plugins),
+verified plugin install, chat replies/reactions/threads/DMs/attachments/members/embeds, modular renderer, intent fallback.
+Deliberately skipped for now: headless mode, FLAC export (lossless, ≈½ WAV size), MCP server (lets AI assistants query recordings), auto-delete retention.

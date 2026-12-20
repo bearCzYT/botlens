@@ -1,50 +1,43 @@
 # BotLens
 
 A desktop console for Discord bots. Log in with a bot token, browse servers and
-channels the way your bot sees them, join voice (muted by default) and record
-meetings. Everything beyond that is a plugin.
+channels the way your bot sees them, chat, join voice (muted by default) and record
+meetings. **This repository is only the core**: everything else (transcription,
+reports, PDF/e-mail export, live captions, local Whisper) is a plugin you install
+from the [plugin catalogue](https://github.com/bearCzYT/botlens-plugins) inside the app, when you choose it.
 
+## Core
 - **Connections** – saved bot tokens / API endpoints, encrypted with the OS keystore.
-- **Voice receive with DAVE E2EE** – see [docs/VOICE.md](docs/VOICE.md).
-- **Speak through the bot** – your microphone is streamed into the voice channel (bot un-mutes only while speaking).
-- **Bot profile & presence** – status, activity (playing/listening/watching/competing/streaming/custom), avatar, banner, username, about-me.
-- **Meeting recorder** – one WAV per speaker on a shared timeline, so transcripts and reports know who said what.
-- **Optional plugins** – Whisper transcription and LLM report with 15 vendor presets: Anthropic, OpenAI, Google Gemini, DeepSeek,
-  Azure OpenAI, xAI Grok, Mistral, Groq, OpenRouter, Together, Perplexity, Cohere, and local Ollama / LM Studio / vLLM.
-- **Add-ons** – one-click local Whisper (whisper.cpp) that starts and stops with the app (Windows).
+- **Chat** – send messages, replies, reactions, threads, DMs, file attachments (paste/drag), rich **embeds** (author, title, fields, image, footer, colour), member list, clickable mentions.
+- **Voice receive with DAVE E2EE** – see [docs/VOICE.md](docs/VOICE.md). Speak through the bot; recording start/stop is announced in the channel.
+- **Meeting recorder** – one crash-safe WAV per speaker on a shared timeline, full-text search across transcripts and reports.
+- **Bot profile & presence** – status, activity, avatar, banner, username, about-me.
+- **Export templates** – your own Markdown templates; export to a file (core) or anywhere via exporter plugins.
+- **Plugin manager** – install from the catalogue (SHA-256 verified), enable, configure, uninstall.
 - **Settings page** – see and delete everything that is stored.
+
+## Plugins (downloaded on demand)
+`transcribe` (any OpenAI-compatible Whisper endpoint), `report` (15 LLM vendors incl. Anthropic, OpenAI, Gemini, DeepSeek, Azure, Grok, Mistral, Groq, OpenRouter, Ollama…),
+`whisper-local` (one-click whisper.cpp), `captions` (live captions), `export-pdf`, `export-email`, `export-webhook`.
+Writing your own: [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ![Chat view](docs/img/chat.png)
 ![Voice room](docs/img/voice.png)
 
-_Screenshots use built-in demo data (open the renderer with `#demo`)._
-
 ## Run
 Requires [Node.js LTS](https://nodejs.org) and Windows (other OSes should work, untested).
-
-Double-click `BotLens.bat` (first start installs and builds), or:
-
-```
-npm install
-npm run dev
-```
-
+Double-click `BotLens.bat` (first start installs and builds), or `npm install && npm run dev`.
 Portable exe: `npm run dist` (output in `release/`).
 
 ## Bot setup
 1. Create an application at the Discord Developer Portal, add a bot, copy the token.
-2. Enable *Message Content Intent* if you want to read message text (optional).
-3. Invite the bot with *View Channel*, *Connect* (and *Read Message History*).
+2. Enable *Message Content*, *Server Members* intents for full chat/member features (optional – BotLens falls back without them).
+3. Invite the bot with *View Channel*, *Send Messages*, *Connect* (and *Read Message History*).
 
-## Extending
-Core = connection store + event bus + plugin host. Features are plugins that
-talk over the bus. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+## More
+[Architecture](docs/ARCHITECTURE.md) · [Plugins](docs/PLUGINS.md) · [Roadmap](docs/ROADMAP.md) · [Security](SECURITY.md) · [Policy](POLICY.md)
 
-## Roadmap
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the audit of gaps and planned work.
-
-## Responsible use
-Read [POLICY.md](POLICY.md). Tell people when they are recorded.
+Tell people when they are recorded – read [POLICY.md](POLICY.md).
 
 ## Credits
 Built by Claude.
